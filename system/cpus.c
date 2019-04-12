@@ -71,7 +71,7 @@ static const AccelOpsClass *cpus_accel;
 
 bool cpu_is_stopped(const CPUState *cpu)
 {
-    return cpu->stopped || !runstate_is_running();
+    return cpu->stopped || !runstate_is_running() || cpu->soft_stopped;
 }
 
 bool cpu_work_list_empty(const CPUState *cpu)
@@ -277,6 +277,9 @@ bool cpu_can_run(const CPUState *cpu)
         return false;
     }
     if (cpu_is_stopped(cpu)) {
+        return false;
+    }
+    if (cpu->soft_stopped) {
         return false;
     }
     return true;
@@ -575,7 +578,7 @@ static bool all_vcpus_paused(void)
     CPUState *cpu;
 
     CPU_FOREACH(cpu) {
-        if (!cpu->stopped) {
+        if (!cpu->stopped && !cpu->soft_stopped) {
             return false;
         }
     }
