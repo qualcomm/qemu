@@ -27,8 +27,9 @@
 #include "tcg/startup.h"
 #include "qemu/aio.h"
 #include "qapi/error.h"
-#include "sysemu/runstate.h"
-#include "exec/interrupts.h"
+#include "system/runstate.h"
+#include "exec/cpu-interrupt.h"
+#include "accel/tcg/cpu-loop.h"
 
 #include "cpu.h"
 
@@ -106,6 +107,35 @@ void libqemu_cpu_register_thread(Object *obj)
     qemu_thread_get_self(cpu->thread);
     cpu->thread_id = qemu_get_thread_id();
 }
+
+void libqemu_cpu_reset(Object *obj, bool reset)
+{
+    CPUState *cpu = CPU(obj);
+    if (reset) {
+        cpu_pause(cpu);
+        cpu_reset(cpu);
+    } else {
+        cpu_resume(cpu);
+    }
+}
+
+void libqemu_system_reset(void)
+{
+    qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
+}
+
+void libqemu_cpu_halt(Object *obj, bool halted)
+{
+    CPUState *cpu = CPU(obj);
+
+    if (halted) {
+        cpu->stop = true;
+        qemu_cpu_kick(cpu);
+    } else {
+        cpu_resume(cpu);
+    }
+}
+
 
 Object * libqemu_current_cpu_get(void)
 {
