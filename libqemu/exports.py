@@ -218,6 +218,11 @@ ExportedFct('timer_free', 'void', [ 'QemuTimer *' ])
 ExportedFct('timer_mod_ns', 'void', [ 'QemuTimer *', 'int64_t' ])
 ExportedFct('timer_del', 'void', [ 'QemuTimer *' ])
 
+PrivateInclude('libqemu/wrappers/chardev.h')
+ExportedType('QemuChardev', 'Chardev')
+ExportedFct('char_dev_new', 'Chardev *', [ 'const char *', 'const char *' ],
+        priv = 'libqemu_char_dev_new')
+
 PublicInclude('libqemu/wrappers/libqemu.h')
 ExportedFct('set_cpu_end_of_loop_cb', 'void', [ 'LibQemuCpuEndOfLoopFn', 'void *' ],
         priv = 'libqemu_set_cpu_end_of_loop_cb')
