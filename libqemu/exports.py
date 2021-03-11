@@ -219,6 +219,10 @@ ExportedFct('timer_free', 'void', [ 'QemuTimer *' ])
 ExportedFct('timer_mod_ns', 'void', [ 'QemuTimer *', 'int64_t' ])
 ExportedFct('timer_del', 'void', [ 'QemuTimer *' ])
 
+PrivateInclude('system/ram_addr.h')
+PrivateInclude('exec/translation-block.h')
+ExportedFct('tb_invalidate_phys_range', 'void', [ 'uint64_t', 'uint64_t' ])
+
 PrivateInclude('libqemu/wrappers/chardev.h')
 ExportedType('QemuChardev', 'Chardev')
 ExportedFct('char_dev_new', 'Chardev *', [ 'const char *', 'const char *' ],
@@ -233,6 +237,7 @@ ExportedFct('set_cpu_kick_cb', 'void', [ 'LibQemuCpuKickFn', 'void *' ],
 PrivateInclude('qemu/coroutine.h')
 ExportedFct('coroutine_yield', 'void', [], priv = 'qemu_coroutine_yield')
 
+# AArch64 specific exports
 PrivateInclude('libqemu/wrappers/target/arm.h', arch = 'aarch64')
 ExportedFct('cpu_arm_set_cp15_cbar', 'void', [ 'Object *', 'uint64_t' ],
         priv = 'libqemu_cpu_arm_set_cp15_cbar', arch = 'aarch64')
@@ -242,6 +247,10 @@ ExportedFct('arm_nvic_add_cpu_link', 'void', [ 'Object *' ],
         priv = 'libqemu_arm_nvic_add_cpu_link', arch = 'aarch64')
 ExportedFct('cpu_aarch64_set_aarch64_mode', 'void', [ 'Object *', 'bool' ],
         priv = 'libqemu_cpu_aarch64_set_aarch64_mode', arch = 'aarch64')
-PrivateInclude('exec/ram_addr.h')
-ExportedFct('tb_invalidate_phys_range', 'void', [ 'uint64_t', 'uint64_t' ])
+
+# RISC-V specific exports
+PublicInclude('libqemu/wrappers/target/riscv.h')
+ExportedFct('cpu_riscv_register_mip_update_callback', 'void',
+        [ 'LibQemuRiscvMipUpdateCallbackFn', 'void *' ],
+        priv = 'libqemu_cpu_riscv_register_mip_update_callback', arch = 'riscv')
 
