@@ -54,6 +54,19 @@ if (APPLE)
     set(QEMU_CONF_ARGS ${QEMU_CONF_ARGS} --disable-strip)
 endif()
 
+set(QEMU_CONF_ARGS ${QEMU_CONF_ARGS} --cc=${CMAKE_C_COMPILER})
+if (GS_ENABLE_SANITIZERS)
+    set(QEMU_CONF_ARGS ${QEMU_CONF_ARGS} --enable-asan --enable-ubsan)
+endif()
+
+if (GS_ENABLE_LLD)
+    set(QEMU_CONF_ARGS ${QEMU_CONF_ARGS} --extra-ldflags=-fuse-ld=lld)
+endif()
+
+if (GS_ENABLE_LTO)
+    set(QEMU_CONF_ARGS ${QEMU_CONF_ARGS} --enable-lto)
+endif()
+
 string(TOUPPER "${CMAKE_BUILD_TYPE}" CMAKE_BUILD_TYPE)
 message(STATUS "Build type : ${CMAKE_BUILD_TYPE}")
 if(CMAKE_BUILD_TYPE STREQUAL "DEBUG")
