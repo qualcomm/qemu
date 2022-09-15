@@ -21,6 +21,7 @@
 #include "hw/virtio/virtio-gpu-pixman.h"
 
 #include "ui/egl-helpers.h"
+#include <epoxy/egl.h>
 
 #include <virglrenderer.h>
 
