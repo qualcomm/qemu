@@ -8,7 +8,6 @@ set(QEMU_CONF_ARGS
     --disable-debug-tcg
     --disable-sparse
     --enable-sdl
-    --enable-gtk
     --enable-vnc
     --enable-vnc-jpeg
     --disable-vnc-sasl
@@ -57,8 +56,7 @@ if (APPLE)
         --enable-hvf
         --disable-strip
         --disable-pie
-        --disable-virglrenderer
-        --disable-opengl
+        --disable-gtk
         --disable-sdl-image
         --disable-kvm)
 endif()
