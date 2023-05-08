@@ -56,7 +56,8 @@ if (APPLE)
         --disable-strip
         --disable-pie
         --disable-virglrenderer
-        --disable-opengl)
+        --disable-opengl
+        --disable-sdl-image)
 endif()
 
 if (GS_ENABLE_CAPSTONE)
