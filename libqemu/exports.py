@@ -283,6 +283,7 @@ ExportedFct('cpu_set_vcpu_dirty', 'void', [ 'Object *', 'bool' ],
 
 PrivateInclude('exec/gdbstub.h')
 ExportedFct('gdbserver_start', 'void', ['const char *'], on_iothread = True)
+ExportedFct('libqemu_set_autostart', 'void', ['int'])
 
 PrivateInclude('system/runstate.h')
 ExportedFct('vm_start', 'void', [])
