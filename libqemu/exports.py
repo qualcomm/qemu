@@ -27,6 +27,10 @@ ExportedFct('qemu_mutex_unlock_iothread', 'void', [],
 ExportedFct('qemu_iothread_locked', 'bool', [],
             priv = 'libqemu_iothread_locked')
 
+PrivateInclude('libqemu/wrappers/rcu.h')
+ExportedFct('rcu_read_lock', 'void', [], priv = 'libqemu_rcu_read_lock')
+ExportedFct('rcu_read_unlock', 'void', [], priv = 'libqemu_rcu_read_unlock')
+
 ExportedFct('system_reset', 'void', [], priv = 'libqemu_system_reset')
 
 PrivateInclude('qom/object.h')
