@@ -121,6 +121,19 @@ void libqemu_system_reset(void)
     qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
 }
 
+static void libqemu_cpu_unhalted_async_job(struct CPUState *cpu_,
+    run_on_cpu_data cpu_data)
+{
+    (void) cpu_data;
+
+    CPUState *cpu = CPU(cpu_);
+    cpu->halted = 0;
+    cpu_resume(cpu);
+}
+/*
+ *  Sets halted=0 for 'unhalt' to handle processors started halted.
+ *  In all other cases, use the stop/resume mechanism, rather than 'halted'
+ */
 void libqemu_cpu_halt(Object *obj, bool halted)
 {
     CPUState *cpu = CPU(obj);
@@ -129,7 +142,11 @@ void libqemu_cpu_halt(Object *obj, bool halted)
         cpu->stop = true;
         qemu_cpu_kick(cpu);
     } else {
-        cpu_resume(cpu);
+        /*
+         * avoid race conditions on the 'halted' by ensuring the CPU
+         * is unhalted in async work
+         */
+        async_run_on_cpu(cpu, libqemu_cpu_unhalted_async_job, RUN_ON_CPU_NULL);
     }
 }
 
