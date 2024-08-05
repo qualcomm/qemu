@@ -48,6 +48,7 @@ set(QEMU_CONF_ARGS
     --disable-werror
     --disable-capstone
     --enable-kvm
+    --enable-vhost-user
 )
 
 # may be un-necissary in future releases of QEMU?
