@@ -23,6 +23,7 @@
 #include "qemu/module.h"
 
 #include "memory.h"
+#include "system/ramblock.h"
 #include "system/address-spaces.h"
 #include "iommu_translate_cb.h"
 #include "exec/cputlb.h"
@@ -70,6 +71,17 @@ MemTxResult libqemu_memory_region_dispatch_write(MemoryRegion *mr, hwaddr addr, 
 {
     MemOp op = size_memop(size);
     return memory_region_dispatch_write(mr, addr, data, op, attrs);
+}
+
+void libqemu_memory_region_set_fd(MemoryRegion *mr, int fd)
+{
+    RCU_READ_LOCK_GUARD();
+    while (mr->alias) {
+        mr = mr->alias;
+    }
+    if (mr->ram_block) {
+        mr->ram_block->fd = fd;
+    }
 }
 
 static MemTxResult libqemu_read_generic_cb(void *opaque,
