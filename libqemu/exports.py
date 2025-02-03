@@ -460,6 +460,12 @@ ExportedFct('cpu_riscv_register_mip_update_callback', 'void',
         priv = 'libqemu_cpu_riscv_register_mip_update_callback', arch = 'riscv')
 ExportedFct('cpu_riscv_register_reset', 'void', [ 'Object *' ],
         priv = 'libqemu_cpu_riscv_register_reset', arch = 'riscv')
+
+# Hexagon specific exports
+PrivateInclude('libqemu/wrappers/target/hexagon.h', arch = 'hexagon')
+ExportedFct('cpu_hexagon_register_reset', 'void', [ 'Object *' ],
+        priv = 'libqemu_cpu_hexagon_register_reset', arch = 'hexagon')
+
 # hw/nvram/fw_cfg specific exports
 PrivateInclude('hw/nvram/fw_cfg.h')
 ExportedType('FWCfgState', 'FWCfgState')
