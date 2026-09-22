@@ -1590,6 +1590,9 @@ static void gen_commit_packet(DisasContext *ctx)
     if (ctx->pkt.pkt_has_hlx) {
         gen_commit_hlx(ctx);
     }
+    if (ctx->pkt.pkt_has_hmx) {
+        gen_helper_hmx_commit_packet(tcg_env);
+    }
 #ifndef CONFIG_USER_ONLY
     update_pmu_counters(ctx);
 #endif
