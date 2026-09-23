@@ -303,6 +303,7 @@ const RISCVIsaExtData isa_edata_arr[] = {
     ISA_EXT_DATA_ENTRY(svvptc, PRIV_VERSION_1_13_0, ext_svvptc),
     ISA_EXT_DATA_ENTRY(xlrbr, PRIV_VERSION_1_13_0, ext_xlrbr),
     ISA_EXT_DATA_ENTRY(xqccmp, PRIV_VERSION_1_12_0, ext_xqccmp),
+    ISA_EXT_DATA_ENTRY(xqccmi, PRIV_VERSION_1_12_0, ext_xqccmi),
     ISA_EXT_DATA_ENTRY(xqccmt, PRIV_VERSION_1_12_0, ext_xqccmt),
     ISA_EXT_DATA_ENTRY(xqci, PRIV_VERSION_1_12_0, ext_xqci),
     ISA_EXT_DATA_ENTRY(xqcia, PRIV_VERSION_1_12_0, ext_xqcia),
@@ -3618,6 +3619,9 @@ static const TypeInfo riscv_cpu_type_infos[] = {
         .cfg.ext_zcb = true,
         .cfg.ext_xqci = true,
         .cfg.ext_xqccmp = true,
+#ifdef CONFIG_USER_ONLY
+        .cfg.ext_xqccmi = true,
+#endif
         .cfg.ext_xqccmt = true,
         .cfg.ext_smrnmi = true,
         .cfg.ext_zicsr = true,

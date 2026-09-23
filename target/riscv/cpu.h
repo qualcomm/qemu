@@ -289,6 +289,8 @@ struct CPUArchState {
     uint64_t retxh;
 
     uint64_t jvt;
+    uint64_t qc_itba;
+    uint64_t qc_itdec;
 
     /* elp state for zicfilp extension */
     bool      elp;
