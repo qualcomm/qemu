@@ -895,8 +895,10 @@ void riscv_cpu_validate_set_extensions(RISCVCPU *cpu, Error **errp)
         }
     }
 
-    if (cpu->cfg.ext_xqccmi && cpu->cfg.ext_zcd) {
-        error_setg(errp, "xqccmi conflicts with Zcd");
+    if (cpu->cfg.ext_xqccmi &&
+        ((riscv_has_ext(env, RVC) && riscv_has_ext(env, RVD)) ||
+         cpu->cfg.ext_zcd)) {
+        error_setg(errp, "xqccmi conflicts with C,D,Zcd");
         return;
     }
 
