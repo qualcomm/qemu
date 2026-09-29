@@ -39,6 +39,7 @@ typedef struct HexagonGlobalRegState HexagonGlobalRegState;
 typedef struct HexagonHVXContextState HexagonHVXContextState;
 typedef struct HexagonHLXState HexagonHLXState;
 typedef struct HexagonHMXContextState HexagonHMXContextState;
+typedef struct HexagonPMUState HexagonPMUState;
 
 #include "cpu-qom.h"
 #include "exec/cpu-common.h"
@@ -151,6 +152,24 @@ typedef struct HexagonHVXContext {
     MMQReg QRegs[NUM_QREGS];
 } QEMU_ALIGNED(16) HexagonHVXContext;
 
+/*
+ * Per-vCPU PMU tallies. Translated code addresses these fields directly
+ * (see hex_pmu_* TCG globals in translate.c). In system mode, the QOM PMU
+ * device holds the guest-configurable, cross-thread event selections and
+ * rebase offsets. Linux-user uses fixed UPMUCNT event mappings instead.
+ */
+typedef struct PMUCounters {
+    uint32_t num_packets;
+    uint32_t committed_loads;
+    uint32_t committed_stores;
+    uint32_t committed_memops;
+    uint32_t hvx_packets;
+    uint32_t hvx_pipe_alu;
+    uint32_t hvx_pipe_mpy;
+    uint32_t hvx_pipe_shift;
+    uint32_t hvx_pipe_perm;
+} PMUCounters;
+
 typedef struct CPUArchState {
     target_ulong gpr[TOTAL_PER_THREAD_REGS];
     target_ulong pred[NUM_PREGS];
@@ -178,6 +197,7 @@ typedef struct CPUArchState {
     uint32_t tlb_lock_count;
     uint32_t k0_lock_count;
 #endif
+    PMUCounters pmu;
     uint32_t imprecise_exception;
     target_ulong new_value_usr;
 
@@ -266,6 +286,7 @@ struct ArchCPU {
     uint32_t htid;
     HexL2VicInterface *l2vic;
     HexagonHLXState *hlx;
+    HexagonPMUState *pmu;
     /* Memory the user-DMA engine accesses; defaults to the CPU's memory. */
     MemoryRegion *dma_memory;
     AddressSpace dma_as;
@@ -288,6 +309,8 @@ FIELD(TB_FLAGS, MMU_INDEX, 1, 3)
 FIELD(TB_FLAGS, HVX_COPROC_ENABLED, 5, 1)
 FIELD(TB_FLAGS, CPU_MODE, 6, 2)
 FIELD(TB_FLAGS, SS_ACTIVE, 8, 1)
+FIELD(TB_FLAGS, PMU_ENABLED, 9, 1)
+FIELD(TB_FLAGS, PMU_METRICS, 10, 5)
 FIELD(TB_FLAGS, HMX_COPROC_ENABLED, 15, 1)
 
 G_NORETURN void hexagon_raise_exception_err(CPUHexagonState *env,
