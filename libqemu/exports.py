@@ -24,6 +24,8 @@ PrivateInclude('qemu/main-loop.h')
 ExportedFct('qemu_mutex_lock_iothread', 'void', [], priv = 'libqemu_mutex_lock_iothread')
 ExportedFct('qemu_mutex_unlock_iothread', 'void', [],
             priv = 'libqemu_mutex_unlock_iothread')
+ExportedFct('qemu_iothread_locked', 'bool', [],
+            priv = 'libqemu_iothread_locked')
 
 ExportedFct('system_reset', 'void', [], priv = 'libqemu_system_reset')
 
