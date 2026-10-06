@@ -79,7 +79,12 @@ static const Property hexagon_cpu_properties[] = {
     DEFINE_PROP_UINT32("htid", HexagonCPU, htid, 0),
     DEFINE_PROP_LINK("hlx", HexagonCPU, hlx,
                      TYPE_HEXAGON_HLX, HexagonHLXState *),
+    /* The memory seen by the user-DMA engine; default is the CPU's memory. */
+    DEFINE_PROP_LINK("dma-memory", HexagonCPU, dma_memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 #endif
+    DEFINE_PROP_UINT32("dma-version", HexagonCPU, dma_version,
+                       HEX_DMA_VERSION_UNSET),
     DEFINE_PROP_BOOL("lldb-compat", HexagonCPU, cfg.lldb_compat, false),
     DEFINE_PROP_UNSIGNED("lldb-stack-adjust", HexagonCPU, cfg.lldb_stack_adjust,
                          0, qdev_prop_uint32, target_ulong),
@@ -496,6 +501,8 @@ static void hexagon_cpu_reset_hold(Object *obj, ResetType type)
         mcc->parent_phases.hold(obj, type);
     }
 
+    hexagon_dma_reset(&HEXAGON_CPU(obj)->dma);
+
     set_default_nan_mode(1, &env->fp_status);
     set_float_detect_tininess(float_tininess_before_rounding, &env->fp_status);
     /* Default NaN value: sign bit set, all frac bits set */
@@ -602,10 +609,20 @@ static void hexagon_cpu_realize(DeviceState *dev, Error **errp)
                                  gdb_find_static_feature("hexagon-hlx.xml"));
     }
 
-#ifndef CONFIG_USER_ONLY
+#ifdef CONFIG_USER_ONLY
+    /* There is no config table to take the DMA version from. */
+    if (cpu->dma_version == HEX_DMA_VERSION_UNSET) {
+        cpu->dma_version = hexagon_dma_model_version(cpu);
+    }
+#else
     gdb_register_coprocessor(cs, hexagon_sys_gdb_read_register,
                              hexagon_sys_gdb_write_register,
                              gdb_find_static_feature("hexagon-sys.xml"));
+
+    /* User DMA is an optional feature: a core without the property has none. */
+    if (cpu->dma_version == HEX_DMA_VERSION_UNSET) {
+        cpu->dma_version = 0;
+    }
 
     if (!HEXAGON_CPU(dev)->tlb) {
         error_setg(errp, "hexagon cpu requires 'tlb' link property to be set");
@@ -616,6 +633,11 @@ static void hexagon_cpu_realize(DeviceState *dev, Error **errp)
                    "hexagon cpu requires 'l2vic' link property to be set");
         return;
     }
+
+    if (!cpu->dma_memory) {
+        cpu->dma_memory = cs->memory;
+    }
+    address_space_init(&cpu->dma_as, cpu->dma_memory, "hexagon-dma");
 #endif
 
     qemu_init_vcpu(cs);
@@ -623,6 +645,19 @@ static void hexagon_cpu_realize(DeviceState *dev, Error **errp)
     cpu_reset(cs);
     mcc->parent_realize(dev, errp);
 }
+
+#ifndef CONFIG_USER_ONLY
+static void hexagon_cpu_unrealize(DeviceState *dev)
+{
+    HexagonCPUClass *mcc = HEXAGON_CPU_GET_CLASS(dev);
+    HexagonCPU *cpu = HEXAGON_CPU(dev);
+
+    mcc->parent_unrealize(dev);
+    if (cpu->dma_as.root) {
+        address_space_destroy(&cpu->dma_as);
+    }
+}
+#endif
 
 static int hexagon_cpu_mmu_index(CPUState *cs, bool ifetch)
 {
@@ -953,6 +988,10 @@ static void hexagon_cpu_class_init(ObjectClass *c, const void *data)
 
     device_class_set_parent_realize(dc, hexagon_cpu_realize,
                                     &mcc->parent_realize);
+#ifndef CONFIG_USER_ONLY
+    device_class_set_parent_unrealize(dc, hexagon_cpu_unrealize,
+                                      &mcc->parent_unrealize);
+#endif
 
     device_class_set_props(dc, hexagon_cpu_properties);
     resettable_class_set_parent_phases(rc, NULL, hexagon_cpu_reset_hold, NULL,
