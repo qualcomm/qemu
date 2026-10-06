@@ -54,6 +54,9 @@ typedef struct HexagonPMUState HexagonPMUState;
 
 #include "target/hexagon/reg_fields.h"
 #include "hw/intc/hex-l2vic.h"
+#ifndef CONFIG_USER_ONLY
+#include "system/memory.h"
+#endif
 
 #define NUM_PREGS 4
 #define TOTAL_PER_THREAD_REGS 64
@@ -279,18 +282,27 @@ typedef struct HexagonCPUClass {
     CPUClass parent_class;
 
     DeviceRealize parent_realize;
+#ifndef CONFIG_USER_ONLY
+    DeviceUnrealize parent_unrealize;
+#endif
     ResettablePhases parent_phases;
 
     const HexagonCPUDef *hex_def;
 } HexagonCPUClass;
 
 #include "cpu_bits.h"
+#include "target/hexagon/dma.h"
 
 struct ArchCPU {
     CPUState parent_obj;
 
     CPUHexagonState env;
     HexagonCPUConfig cfg;
+
+    /* One user-DMA engine per hardware thread, in linux-user and softmmu. */
+    HexagonDMAState dma;
+    /* User-DMA architecture version, from the config table; 0 means none. */
+    uint32_t dma_version;
 #ifndef CONFIG_USER_ONLY
     bool vp_mode;
     bool enable_semihosting;
@@ -303,6 +315,9 @@ struct ArchCPU {
     HexL2VicInterface *l2vic;
     HexagonHLXState *hlx;
     HexagonPMUState *pmu;
+    /* Memory the user-DMA engine accesses; defaults to the CPU's memory. */
+    MemoryRegion *dma_memory;
+    AddressSpace dma_as;
 #endif
     HmxState *hmx;
     HmxConfig hmx_cfg;

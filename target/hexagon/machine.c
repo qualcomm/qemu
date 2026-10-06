@@ -83,7 +83,7 @@ static const VMStateDescription vmstate_hexagon_pmu_tallies = {
 
 const VMStateDescription vmstate_hexagon_cpu = {
     .name = "cpu",
-    .version_id = 5,
+    .version_id = 6,
     .minimum_version_id = 2,
     .post_load = hexagon_cpu_post_load,
     .fields = (const VMStateField[]) {
@@ -104,6 +104,9 @@ const VMStateDescription vmstate_hexagon_cpu = {
         VMSTATE_HLXVECTOR_ARRAY_V(env.future_LRegs, HexagonCPU, NUM_LREGS, 4),
         VMSTATE_STRUCT(env.pmu_tally, HexagonCPU, 5,
                        vmstate_hexagon_pmu_tallies, PMUTallies),
+        VMSTATE_UINT32_V(dma.status, HexagonCPU, 6),
+        VMSTATE_UINT32_V(dma.syndrome, HexagonCPU, 6),
+        VMSTATE_UINT32_V(dma.desc_ptr, HexagonCPU, 6),
 
         VMSTATE_END_OF_LIST()
     },

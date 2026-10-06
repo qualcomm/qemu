@@ -295,6 +295,8 @@ hexagon_ss.add(files(
     'core_notes.c',
     'translate.c',
     'op_helper.c',
+    'dma.c',
+    'dma-helper.c',
     'gdbstub.c',
     'genptr.c',
     'reg_fields.c',
