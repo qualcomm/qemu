@@ -324,4 +324,8 @@ static inline int ger_pack_masks(int pmsk, int ymsk, int xmsk)
 TCGTBCPUState ppc_get_tb_cpu_state(CPUState *cs);
 #endif
 
+#ifndef CONFIG_USER_ONLY
+extern const struct DumpCPUOps ppc_dump_ops;
+#endif
+
 #endif /* PPC_INTERNAL_H */

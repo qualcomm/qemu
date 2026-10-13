@@ -7537,6 +7537,7 @@ static void ppc_cpu_class_init(ObjectClass *oc, const void *data)
     cc->gdb_write_register = ppc_cpu_gdb_write_register;
 #ifndef CONFIG_USER_ONLY
     cc->sysemu_ops = &ppc_sysemu_ops;
+    cc->dump_ops = &ppc_dump_ops;
     INTERRUPT_STATS_PROVIDER_CLASS(oc)->get_statistics = ppc_get_irq_stats;
 
     /* check_prot_access_type relies on MMU access and PAGE bits relations */
