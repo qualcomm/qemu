@@ -882,6 +882,7 @@ static void loongarch_cpu_class_init(ObjectClass *c, const void *data)
     cc->get_arch_id = loongarch_cpu_get_arch_id;
     dc->vmsd = &vmstate_loongarch_cpu;
     cc->sysemu_ops = &loongarch_sysemu_ops;
+    cc->dump_ops = &loongarch_dump_ops;
 #endif
     cc->disas_set_info = loongarch_cpu_disas_set_info;
     cc->gdb_read_register = loongarch_cpu_gdb_read_register;

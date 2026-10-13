@@ -51,4 +51,6 @@ void loongarch_cpu_register_gdb_regs_for_features(CPUState *cs);
 int loongarch_cpu_write_elf64_note(WriteCoreDumpFunction f, CPUState *cpu,
                                    int cpuid, DumpState *s);
 
+extern const struct DumpCPUOps loongarch_dump_ops;
+
 #endif
