@@ -10957,6 +10957,7 @@ static void x86_cpu_common_class_init(ObjectClass *oc, const void *data)
 #ifndef CONFIG_USER_ONLY
     cc->max_as = X86ASIdx_MAX;
     cc->sysemu_ops = &i386_sysemu_ops;
+    cc->dump_ops = &i386_dump_ops;
 #endif /* !CONFIG_USER_ONLY */
 #ifdef CONFIG_TCG
     cc->tcg_ops = &x86_tcg_ops;
