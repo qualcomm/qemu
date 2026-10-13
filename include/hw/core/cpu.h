@@ -98,6 +98,9 @@ struct AccelCPUClass;
 /* see sysemu-cpu-ops.h */
 struct SysemuCPUOps;
 
+/* see dump-cpu-ops.h */
+struct DumpCPUOps;
+
 /* see semihosting/common-semi.h */
 struct SemihostingCPUOps;
 
@@ -185,6 +188,9 @@ struct CPUClass {
 
     /* when system emulation is not available, this pointer is NULL */
     const struct SysemuCPUOps *sysemu_ops;
+
+    /* when target does not implement dump ops, this pointer is NULL */
+    const struct DumpCPUOps *dump_ops;
 
 #ifdef CONFIG_TCG
     /* when TCG is not available, this pointer is NULL */
