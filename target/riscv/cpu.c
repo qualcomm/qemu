@@ -3048,6 +3048,7 @@ static void riscv_cpu_common_class_init(ObjectClass *c, const void *data)
     cc->disas_set_info = riscv_cpu_disas_set_info;
 #ifndef CONFIG_USER_ONLY
     cc->sysemu_ops = &riscv_sysemu_ops;
+    cc->dump_ops = &riscv_dump_ops;
     cc->get_arch_id = riscv_get_arch_id;
 #endif
     cc->gdb_arch_name = riscv_gdb_arch_name;
