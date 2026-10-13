@@ -195,6 +195,7 @@ void s390_cpu_system_class_init(CPUClass *cc)
 
     scc->load_normal = s390_cpu_load_normal;
     cc->sysemu_ops = &s390_sysemu_ops;
+    cc->dump_ops = &s390_dump_ops;
 }
 
 static bool disabled_wait(CPUState *cpu)

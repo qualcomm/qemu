@@ -19,6 +19,7 @@
 #include "system/dump.h"
 #include "kvm/kvm_s390x.h"
 #include "target/s390x/kvm/pv.h"
+#include "hw/core/dump-cpu-ops.h"
 
 struct S390xUserRegsStruct {
     uint64_t psw[2];
@@ -449,8 +450,8 @@ static void arch_cleanup(DumpState *s)
     }
 }
 
-int cpu_get_dump_info(ArchDumpInfo *info,
-                      const struct GuestPhysBlockList *guest_phys_blocks)
+static int s390_get_dump_info(const CPUState *cs, ArchDumpInfo *info,
+                              const GuestPhysBlockList *guest_phys_blocks)
 {
     info->d_machine = EM_S390;
     info->d_endian = ELFDATA2MSB;
@@ -467,6 +468,16 @@ int cpu_get_dump_info(ArchDumpInfo *info,
         info->arch_cleanup_fn = *arch_cleanup;
     }
     return 0;
+}
+
+const DumpCPUOps s390_dump_ops = {
+    .get_dump_info = s390_get_dump_info,
+};
+
+int cpu_get_dump_info(ArchDumpInfo *info,
+                      const struct GuestPhysBlockList *guest_phys_blocks)
+{
+    return s390_get_dump_info(first_cpu, info, guest_phys_blocks);
 }
 
 ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)

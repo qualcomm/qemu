@@ -249,6 +249,8 @@ void s390_cpu_finalize(Object *obj);
 void s390_cpu_system_class_init(CPUClass *cc);
 void s390_cpu_machine_reset_cb(void *opaque);
 bool s390_cpu_has_work(CPUState *cs);
+
+extern const struct DumpCPUOps s390_dump_ops;
 #endif /* CONFIG_USER_ONLY */
 
 
