@@ -153,11 +153,8 @@ static int loongarch_get_dump_info(const CPUState *cs, ArchDumpInfo *info,
     return 0;
 }
 
-const DumpCPUOps loongarch_dump_ops = {
-    .get_dump_info = loongarch_get_dump_info,
-};
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+static ssize_t loongarch_get_note_size(const CPUState *cs, int class,
+                                       int machine, int nr_cpus)
 {
     size_t note_size = 0;
 
@@ -166,4 +163,14 @@ ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
     }
 
     return note_size * nr_cpus;
+}
+
+const DumpCPUOps loongarch_dump_ops = {
+    .get_dump_info = loongarch_get_dump_info,
+    .get_note_size = loongarch_get_note_size,
+};
+
+ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+{
+    return loongarch_get_note_size(first_cpu, class, machine, nr_cpus);
 }
