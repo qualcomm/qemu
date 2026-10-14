@@ -459,8 +459,3 @@ const DumpCPUOps arm_dump_ops = {
     .get_dump_info = arm_get_dump_info,
     .get_note_size = arm_get_note_size,
 };
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
-{
-    return arm_get_note_size(first_cpu, class, machine, nr_cpus);
-}

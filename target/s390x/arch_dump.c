@@ -502,8 +502,3 @@ const DumpCPUOps s390_dump_ops = {
     .get_dump_info = s390_get_dump_info,
     .get_note_size = s390_get_note_size,
 };
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
-{
-    return s390_get_note_size(first_cpu, class, machine, nr_cpus);
-}

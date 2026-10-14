@@ -201,8 +201,3 @@ const DumpCPUOps riscv_dump_ops = {
     .get_dump_info = riscv_get_dump_info,
     .get_note_size = riscv_get_note_size,
 };
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
-{
-    return riscv_get_note_size(first_cpu, class, machine, nr_cpus);
-}

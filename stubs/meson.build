@@ -76,7 +76,6 @@ if have_system
   if igvm.found()
     stub_ss.add(files('igvm.c'))
   endif
-  stub_ss.add(files('dump.c'))
   stub_ss.add(files('kvm.c'))
   stub_ss.add(files('win32-kbd-hook.c'))
   stub_ss.add(files('xen-hw-stub.c'))

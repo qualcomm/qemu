@@ -467,8 +467,3 @@ const DumpCPUOps i386_dump_ops = {
     .get_dump_info = x86_get_dump_info,
     .get_note_size = x86_get_note_size,
 };
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
-{
-    return x86_get_note_size(first_cpu, class, machine, nr_cpus);
-}

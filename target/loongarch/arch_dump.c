@@ -169,8 +169,3 @@ const DumpCPUOps loongarch_dump_ops = {
     .get_dump_info = loongarch_get_dump_info,
     .get_note_size = loongarch_get_note_size,
 };
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
-{
-    return loongarch_get_note_size(first_cpu, class, machine, nr_cpus);
-}

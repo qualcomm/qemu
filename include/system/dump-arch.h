@@ -28,6 +28,5 @@ typedef struct ArchDumpInfo {
 } ArchDumpInfo;
 
 struct GuestPhysBlockList; /* memory_mapping.h */
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus);
 
 #endif
