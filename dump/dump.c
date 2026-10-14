@@ -1860,6 +1860,7 @@ static void dump_init(DumpState *s, int fd, bool has_format,
     const DumpCPUOps *dump_ops =
         first_cpu ? CPU_GET_CLASS(first_cpu)->dump_ops : NULL;
     if (!dump_ops || !dump_ops->get_dump_info ||
+        !dump_ops->get_note_size ||
         dump_ops->get_dump_info(first_cpu, &s->dump_info,
                                 &s->guest_phys_blocks) < 0) {
         error_setg(errp,
@@ -1871,8 +1872,8 @@ static void dump_init(DumpState *s, int fd, bool has_format,
         s->dump_info.page_size = qemu_target_page_size();
     }
 
-    s->note_size = cpu_get_note_size(s->dump_info.d_class,
-                                     s->dump_info.d_machine, nr_cpus);
+    s->note_size = dump_ops->get_note_size(first_cpu, s->dump_info.d_class,
+                                           s->dump_info.d_machine, nr_cpus);
     assert(s->note_size >= 0);
 
     /*
