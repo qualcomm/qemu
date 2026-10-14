@@ -433,13 +433,10 @@ static int arm_get_dump_info(const CPUState *cs, ArchDumpInfo *info,
     return 0;
 }
 
-const DumpCPUOps arm_dump_ops = {
-    .get_dump_info = arm_get_dump_info,
-};
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+static ssize_t arm_get_note_size(const CPUState *cs, int class, int machine,
+                                 int nr_cpus)
 {
-    ARMCPU *cpu = ARM_CPU(first_cpu);
+    ARMCPU *cpu = ARM_CPU(cs);
     size_t note_size;
 
     if (class == ELFCLASS64) {
@@ -456,4 +453,14 @@ ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
     }
 
     return note_size * nr_cpus;
+}
+
+const DumpCPUOps arm_dump_ops = {
+    .get_dump_info = arm_get_dump_info,
+    .get_note_size = arm_get_note_size,
+};
+
+ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+{
+    return arm_get_note_size(first_cpu, class, machine, nr_cpus);
 }
