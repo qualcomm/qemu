@@ -19,6 +19,13 @@ typedef struct DumpCPUOps {
      */
     int (*get_dump_info)(const CPUState *cs, ArchDumpInfo *info,
                          const struct GuestPhysBlockList *guest_phys_blocks);
+    /**
+     * @get_note_size: returns the size of the ELF notes needed to dump
+     * @nr_cpus cpus, for the ELF @class and @machine reported by
+     * @get_dump_info, or -1 if this is not supported.
+     */
+    ssize_t (*get_note_size)(const CPUState *cs, int class, int machine,
+                             int nr_cpus);
 } DumpCPUOps;
 
 #endif /* DUMP_CPU_OPS_H */
