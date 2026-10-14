@@ -253,11 +253,8 @@ static int ppc_get_dump_info(const CPUState *cs, ArchDumpInfo *info,
     return 0;
 }
 
-const DumpCPUOps ppc_dump_ops = {
-    .get_dump_info = ppc_get_dump_info,
-};
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+static ssize_t ppc_get_note_size(const CPUState *cs, int class, int machine,
+                                 int nr_cpus)
 {
     int name_size = 8; /* "CORE" or "QEMU" rounded */
     size_t elf_note_size = 0;
@@ -271,6 +268,16 @@ ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
     }
 
     return (elf_note_size) * nr_cpus;
+}
+
+const DumpCPUOps ppc_dump_ops = {
+    .get_dump_info = ppc_get_dump_info,
+    .get_note_size = ppc_get_note_size,
+};
+
+ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+{
+    return ppc_get_note_size(first_cpu, class, machine, nr_cpus);
 }
 
 static int ppc_write_all_elf_notes(const char *note_name,
