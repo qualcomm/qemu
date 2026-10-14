@@ -431,11 +431,8 @@ static int x86_get_dump_info(const CPUState *cs, ArchDumpInfo *info,
     return 0;
 }
 
-const DumpCPUOps i386_dump_ops = {
-    .get_dump_info = x86_get_dump_info,
-};
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+static ssize_t x86_get_note_size(const CPUState *cs, int class, int machine,
+                                 int nr_cpus)
 {
     int name_size = 5; /* "CORE" or "QEMU" */
     size_t elf_note_size = 0;
@@ -464,4 +461,14 @@ ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
     qemu_note_size = ELF_NOTE_SIZE(note_head_size, name_size, qemu_desc_size);
 
     return (elf_note_size + qemu_note_size) * nr_cpus;
+}
+
+const DumpCPUOps i386_dump_ops = {
+    .get_dump_info = x86_get_dump_info,
+    .get_note_size = x86_get_note_size,
+};
+
+ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+{
+    return x86_get_note_size(first_cpu, class, machine, nr_cpus);
 }
