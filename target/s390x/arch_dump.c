@@ -470,11 +470,8 @@ static int s390_get_dump_info(const CPUState *cs, ArchDumpInfo *info,
     return 0;
 }
 
-const DumpCPUOps s390_dump_ops = {
-    .get_dump_info = s390_get_dump_info,
-};
-
-ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+static ssize_t s390_get_note_size(const CPUState *cs, int class, int machine,
+                                  int nr_cpus)
 {
     int name_size = 8; /* "LINUX" or "CORE" + pad */
     size_t elf_note_size = 0;
@@ -499,4 +496,14 @@ ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
     }
 
     return (elf_note_size) * nr_cpus;
+}
+
+const DumpCPUOps s390_dump_ops = {
+    .get_dump_info = s390_get_dump_info,
+    .get_note_size = s390_get_note_size,
+};
+
+ssize_t cpu_get_note_size(int class, int machine, int nr_cpus)
+{
+    return s390_get_note_size(first_cpu, class, machine, nr_cpus);
 }
