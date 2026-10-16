@@ -3,6 +3,7 @@
 tests_hexagon_system_thorough = [
   'arch_tests',
   'qcom_dsp_firmware',
+  'qcs6490_cdsp',
   'systests',
   'hlx',
   'linux',
@@ -13,6 +14,7 @@ tests_hexagon_system_thorough = [
 test_hexagon_timeouts = {
   'arch_tests': 180,
   'qcom_dsp_firmware': 240,
+  'qcs6490_cdsp': 480,
   'systests': 180,
   'hlx': 180,
   'linux': 240,
