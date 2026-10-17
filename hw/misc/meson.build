@@ -186,3 +186,6 @@ system_ss.add(when: 'CONFIG_QCOM_QDSP6SS_CLK', if_true: files('qcom-qdsp6ss-clk.
 
 # libqbox devices
 system_ss.add(files('reset_to_gpio.c'))
+
+# Hexagon devices
+system_ss.add(when: 'CONFIG_QUP_WRAPPER', if_true: files('qup-wrapper.c'))
