@@ -302,6 +302,9 @@ config ARM_SMMU
     bool
     select REGISTER
 
+config QUP_WRAPPER
+    bool
+
 source macio/Kconfig
 
 config QCOM_QDSP6SS_CLK
