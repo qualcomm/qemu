@@ -48,7 +48,7 @@ G_NORETURN void riscv_raise_exception(CPURISCVState *env,
     cpu_loop_exit_restore(cs, pc);
 }
 
-void HELPER(riscv_raise_exception)(CPURISCVState *env, uint32_t exception)
+void HELPER(raise_exception)(CPURISCVState *env, uint32_t exception)
 {
 #ifndef CONFIG_USER_ONLY
     riscv_pmu_decr_instret(env);
@@ -625,7 +625,7 @@ void HELPER(ctr_clear)(CPURISCVState *env)
     riscv_ctr_clear(env);
 }
 
-void HELPER(riscv_wfi)(CPURISCVState *env)
+void HELPER(wfi)(CPURISCVState *env)
 {
     CPUState *cs = env_cpu(env);
     bool rvs = riscv_has_ext(env, RVS);
