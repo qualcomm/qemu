@@ -1,7 +1,14 @@
 tests = []
 
+# Many of these tests use inline asm or .S files that materialize absolute
+# addresses with constant extenders (e.g. "r0 = ##sym", R_HEX_32_6_X).  Such
+# relocations cannot be resolved in a position-independent link.  Clang's
+# Hexagon musl driver defaults PIE on, and turns "-static" into a static-PIE
+# link (rcrt1.o), so lld rejects them with "relocation R_HEX_32_6_X cannot be
+# used against local symbol; recompile with -fPIC".  Ask for a plain static
+# executable.
 cflags = ['-Wno-incompatible-pointer-types', '-Wno-undefined-internal',
-          '-fno-unroll-loops', '-fno-stack-protector']
+          '-fno-unroll-loops', '-fno-stack-protector', '-no-pie']
 asmflags = [cflags, '-nostdlib', '-mv67', files('crt.S')]
 
 multi_src = []
