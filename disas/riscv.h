@@ -152,6 +152,7 @@ typedef enum {
     rv_codec_zcmp_cm_pushpop,
     rv_codec_zcmp_cm_mv,
     rv_codec_zcmt_jt,
+    rv_codec_xqccmi,
     rv_codec_r2_imm5,
     rv_codec_r2,
     rv_codec_r2_imm6,

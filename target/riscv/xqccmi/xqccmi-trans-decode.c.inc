@@ -81,6 +81,12 @@ static bool trans_qc_cm_ilut(DisasContext *ctx, arg_qc_cm_ilut *a)
         return true;
     }
     if (has_second) {
+        /*
+         * A trap in the second payload must restore the qc.cm.ilut PC
+         * with bit 0 set.
+         */
+        tcg_set_insn_start_param(ctx->base.insn_start, 0,
+                                 ctx->base.pc_next | 1);
         ctx->ilut_second = true;
         gen_pc_plus_diff(cpu_pc, ctx, 1);
         ctx->insn_start_updated = false;
@@ -90,6 +96,12 @@ static bool trans_qc_cm_ilut(DisasContext *ctx, arg_qc_cm_ilut *a)
         ctx->ilut = false;
         return true;
     }
+
+    /*
+     * Payload execution changes the exception PC state.  End the TB here so
+     * later PC-relative instructions do not use the ILUT PC as their base.
+     */
+    gen_ilut_exit(ctx);
 
     ctx->cur_insn_len = 2;
     ctx->ilut = false;

@@ -960,6 +960,14 @@ static const rv_opcode_data *decode_inst_opcode(rv_decode *dec, rv_isa isa)
 
     switch ((inst >> 0) & 0b11) {
     case 0:
+        /*
+         * qc.cm.ilut has a dedicated 16-bit Xqccmi encoding, so recognize
+         * it before falling back to the standard compressed-opcode decode.
+         */
+        if (dec->cfg && dec->cfg->ext_xqccmi &&
+            (inst & 0xe003) == 0x2000) {
+            return &op_qc_cm_ilut;
+        }
         switch ((inst >> 13) & 0b111) {
         case 0:
             if ((inst >> 5) & 0xff) {
@@ -1157,6 +1165,16 @@ static const rv_opcode_data *decode_inst_opcode(rv_decode *dec, rv_isa isa)
                 }
                 switch ((inst >> 10) & 0b011) {
                 case 0:
+                    /*
+                     * Xqccmt shares the encoding space with Zcmt, but has
+                     * distinct architectural mnemonics.
+                     */
+                    if (dec->cfg->ext_xqccmt) {
+                        if (((inst >> 2) & 0xFF) >= 32) {
+                            return &op_qc_cm_jalt;
+                        }
+                        return &op_qc_cm_jt;
+                    }
                     if (!dec->cfg->ext_zcmt) {
                         break;
                     }
@@ -3051,6 +3069,10 @@ static void decode_inst_operands(rv_decode *dec, rv_isa isa,
         break;
     case rv_codec_zcmt_jt:
         dec->imm = operand_tbl_index(inst);
+        break;
+    case rv_codec_xqccmi:
+        /* The table index is carried in bits 12:2 of qc.cm.ilut. */
+        dec->imm = extract32(inst, 2, 11);
         break;
     case rv_codec_fli:
         dec->rd = operand_rd(inst);

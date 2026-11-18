@@ -199,6 +199,14 @@ run-xqccmt-asm-tests: $(XQCCMT_OUT_ASM_DIR)/qc.cm.jt-jalt-rv32
 	else \
 		echo "FAIL ($${err}) $${exe}"; \
 	fi
+	@exe=$(XQCCMT_OUT_ASM_DIR)/qc.cm.jt-jalt-rv32; \
+	out=$$(timeout 5s $(QEMU) -d in_asm -D /dev/stderr -cpu qc_iu $$exe 2>&1); \
+	err=$$?; \
+	if [ $$err -eq 0 ] && printf "%s\n" "$$out" | grep -q "qc.cm.jt" && printf "%s\n" "$$out" | grep -q "qc.cm.jalt"; then \
+		echo "PASS qc.cm.jt/jalt disassembly"; \
+	else \
+		echo "FAIL qc.cm.jt/jalt disassembly: $$out"; \
+	fi
 
 .PHONY: build-xqccmi-asm-tests
 build-xqccmi-asm-tests:
@@ -218,6 +226,12 @@ build-xqccmi-asm-tests:
 		$(XQCCMI_INST_DIR)/qc.cm.ilut-restart.S \
 		-o $(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-restart-rv32
 	chmod +x $(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-restart-rv32
+
+	$(CC_XQCCMI) --target=riscv32-unknown-linux-gnu -march=rv32imc \
+		-fuse-ld=lld -nostdlib -static -x assembler-with-cpp \
+		$(XQCCMI_INST_DIR)/qc.cm.ilut-memory.S \
+		-o $(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-memory-rv32
+	chmod +x $(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-memory-rv32
 
 .PHONY: run-xqccmi-asm-tests
 run-xqccmi-asm-tests: $(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-rv32
@@ -244,4 +258,21 @@ run-xqccmi-asm-tests: $(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-rv32
 		echo "PASS $$exe"; \
 	else \
 		echo "FAIL ($${err}) $$exe: $$out"; \
+	fi
+	@exe=$(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-memory-rv32; \
+	out=$$(timeout 5s $(QEMU) -cpu qc_iu $$exe); \
+	err=$$?; \
+	if [ $$err -eq 0 ]; then \
+		echo "PASS $$exe"; \
+	else \
+		echo "FAIL ($${err}) $$exe: $$out"; \
+	fi
+
+	@exe=$(XQCCMI_OUT_ASM_DIR)/qc.cm.ilut-rv32; \
+	out=$$(timeout 5s $(QEMU) -d in_asm -D /dev/stderr -cpu qc_iu $$exe 2>&1); \
+	err=$$?; \
+	if [ $$err -eq 0 ] && printf "%s\n" "$$out" | grep -q "qc.cm.ilut"; then \
+		echo "PASS qc.cm.ilut disassembly"; \
+	else \
+		echo "FAIL qc.cm.ilut disassembly: $$out"; \
 	fi

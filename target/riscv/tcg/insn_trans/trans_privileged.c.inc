@@ -26,6 +26,18 @@
 
 static bool trans_ecall(DisasContext *ctx, arg_ecall *a)
 {
+    if (ctx->ilut) {
+        /*
+         * linux-user normally advances an ECALL by four bytes after
+         * handling the host syscall. An ECALL payload has to resume using
+         * ILUT's two-byte architectural instruction and, when it is the
+         * first payload of a pair, continue with the second payload.
+         */
+        /* 1 resumes the second slot; 2 advances past the complete entry. */
+        uint32_t resume = ctx->ilut_has_second && !ctx->ilut_second ? 1 : 2;
+        tcg_gen_st_i32(tcg_constant_i32(resume), tcg_env,
+                       offsetof(CPURISCVState, qc_ilut_ecall_resume));
+    }
     /* always generates U-level ECALL, fixed in do_interrupt handler */
     generate_exception(ctx, RISCV_EXCP_U_ECALL);
     return true;

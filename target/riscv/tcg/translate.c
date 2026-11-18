@@ -1444,12 +1444,22 @@ static bool ilut_is_pc_referencing(uint64_t opcode, int len)
                (op == 0x7b && funct3 != 2 && funct3 != 3);
     }
     if (len == 6) {
-        return op == 0x1f && funct3 == 4;
+        /*
+         * Xqci 48-bit conditional branches use bits 14:12 as their
+         * funct3 field. Bits 15:13 are not the funct3 field here; using
+         * them incorrectly classifies qc.e.orai as PC-referencing.
+         */
+        return op == 0x1f && extract32(insn, 12, 3) == 4;
     }
     if (len != 2) {
         return false;
     }
-    if (funct3 == 1 || funct3 == 5 || funct3 == 6 || funct3 == 7 ||
+    /*
+     * These funct3 values identify PC-relative instructions only in
+     * quadrant 1; quadrant 2 reuses them for instructions such as c.swsp.
+     */
+    if (((insn & 3) == 1 &&
+        (funct3 == 1 || funct3 == 5 || funct3 == 6 || funct3 == 7)) ||
         (insn & 0xff03) == 0xbe02 || (insn & 0xff03) == 0xbc02) {
         return true;
     }

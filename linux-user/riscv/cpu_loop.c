@@ -45,8 +45,20 @@ void cpu_loop(CPURISCVState *env)
         case EXCP_ATOMIC:
             cpu_exec_step_atomic(cs);
             break;
-        case RISCV_EXCP_U_ECALL:
-            env->pc += 4;
+        case RISCV_EXCP_U_ECALL: {
+            target_ulong trap_pc = env->pc;
+            uint32_t ilut_resume = env->qc_ilut_ecall_resume;
+
+            env->qc_ilut_ecall_resume = 0;
+            if (ilut_resume == 1) {
+                /* The first payload trapped; resume with the second. */
+                env->pc = (trap_pc & ~((target_ulong)1)) | 1;
+            } else if (ilut_resume == 2) {
+                /* The only/second payload completed the ILUT entry. */
+                env->pc = (trap_pc & ~((target_ulong)1)) + 2;
+            } else {
+                env->pc += 4;
+            }
             if (env->gpr[xA7] == TARGET_NR_riscv_flush_icache) {
                 /* riscv_flush_icache_syscall is a no-op in QEMU as
                    self-modifying code is automatically detected */
@@ -64,7 +76,8 @@ void cpu_loop(CPURISCVState *env)
                                  0, 0);
             }
             if (ret == -QEMU_ERESTARTSYS) {
-                env->pc -= 4;
+                /* Re-execute the trapped instruction on syscall restart. */
+                env->pc = trap_pc;
             } else if (ret != -QEMU_ESIGRETURN && ret != -QEMU_ESETPC) {
                 env->gpr[xA0] = ret;
             }
@@ -72,6 +85,7 @@ void cpu_loop(CPURISCVState *env)
                 goto gdbstep;
             }
             break;
+        }
         case RISCV_EXCP_ILLEGAL_INST:
             force_sig_fault(TARGET_SIGILL, TARGET_ILL_ILLOPC, env->pc);
             break;

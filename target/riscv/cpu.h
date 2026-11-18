@@ -291,6 +291,8 @@ struct CPUArchState {
     uint64_t jvt;
     uint64_t qc_itba;
     uint64_t qc_itdec;
+    /* Linux-user ECALL continuation: 1 = second slot, 2 = next entry. */
+    uint32_t qc_ilut_ecall_resume;
 
     /* elp state for zicfilp extension */
     bool      elp;

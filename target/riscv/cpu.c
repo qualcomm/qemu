@@ -1047,6 +1047,7 @@ static void riscv_cpu_reset_hold(Object *obj, ResetType type)
     env->miclaim = MIP_SGEIP;
     env->pc = env->resetvec;
     env->bins = 0;
+    env->qc_ilut_ecall_resume = 0;
     env->two_stage_lookup = false;
 
     env->menvcfg = (cpu->cfg.ext_svpbmt ? MENVCFG_PBMTE : 0) |
