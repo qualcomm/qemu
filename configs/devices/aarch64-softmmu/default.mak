@@ -3,6 +3,9 @@
 # We support all the 32 bit boards so need all their config
 include ../arm-softmmu/default.mak
 
+# sysbus UFS host controller, instantiated by the qbox ufs component
+CONFIG_UFS_SYSBUS=y
+
 # These are selected by default when TCG is enabled, uncomment them to
 # keep out of the build.
 # CONFIG_XLNX_ZYNQMP_ARM=n
