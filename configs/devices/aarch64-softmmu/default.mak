@@ -5,6 +5,9 @@ include ../arm-softmmu/default.mak
 
 CONFIG_DRAGON=y
 
+# sysbus UFS host controller, instantiated by the qbox ufs component
+CONFIG_UFS_SYSBUS=y
+
 # These are selected by default when TCG is enabled, uncomment them to
 # keep out of the build.
 # CONFIG_XLNX_ZYNQMP_ARM=n
