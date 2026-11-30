@@ -14,9 +14,11 @@ from qemu_test.utils import image_pow2ceil_expand
 class BananaPiMachine(LinuxKernelTest):
 
     ASSET_DEB = Asset(
-        ('https://apt.armbian.com/pool/main/l/linux-6.6.44/'
-         'linux-image-current-sunxi_24.8.2_armhf__6.6.44-'
-         'S7213-D53de-P4ceb-C697eH5c21-HK01ba-V014b-B58e9-R448a.deb'),
+        #('https://apt.armbian.com/pool/main/l/linux-6.6.44/'
+        # 'linux-image-current-sunxi_24.8.2_armhf__6.6.44-'
+        # 'S7213-D53de-P4ceb-C697eH5c21-HK01ba-V014b-B58e9-R448a.deb'),
+        ('https://github.com/p-b-o/qemu-tests-cache/releases/download/cache/'
+         'd960131bed01a8bf48882ff133a37826dfdce84138f9a82e0bea331ba795fe78.deb'),
         'd960131bed01a8bf48882ff133a37826dfdce84138f9a82e0bea331ba795fe78')
 
     ASSET_INITRD = Asset(
