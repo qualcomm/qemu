@@ -125,6 +125,30 @@ uint32_t hex_tlb_lookup(CPUHexagonState *env, uint32_t ssr, uint32_t VA)
     return result;
 }
 
+/* Called from tlbpp instruction */
+uint32_t hex_tlb_lookup_extended(CPUHexagonState *env, uint64_t TLBHI,
+                                 uintptr_t pc)
+{
+    HexagonCPU *cpu = env_archcpu(env);
+    uint32_t imprecise_exception = 0;
+    int cause_code = 0;
+    uint32_t result;
+
+    /* A core without HSV39 entries has no tlbpp instruction */
+    if (hexagon_tlb_get_dma_entries(cpu->tlb) == 0) {
+        hexagon_raise_exception_err(env, HEX_CAUSE_INVALID_OPCODE, pc);
+    }
+
+    result = hexagon_tlb_lookup_extended(cpu->tlb, extract64(TLBHI, 0, 7),
+                                         TLBHI & ~UINT64_C(0xfff),
+                                         &imprecise_exception, &cause_code);
+    env->imprecise_exception = imprecise_exception;
+    if (cause_code) {
+        env->cause_code = cause_code;
+    }
+    return result;
+}
+
 /*
  * Return codes:
  * 0 or positive             index of match
