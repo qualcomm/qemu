@@ -726,7 +726,6 @@ static void sim_handle_trap0(CPUHexagonState *env)
 
     case HEX_SYS_READ_PCYCLES:
     {
-        HexagonCPU *cpu = env_archcpu(env);
         uint64_t pcycles;
 
         BQL_LOCK_GUARD();
