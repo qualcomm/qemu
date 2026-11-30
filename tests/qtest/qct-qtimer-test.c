@@ -36,6 +36,7 @@
 #define QCT_QTIMER_AC_CNTFRQ (0x000)
 #define QCT_QTIMER_AC_CNTSR (0x004)
 #define QCT_QTIMER_AC_CNTTID_0 (0x08)
+#define QCT_QTIMER_AC_CNTTID_1 (0x108)
 #define QCT_QTIMER_AC_CNTACR_START (0x40)
 #define QCT_QTIMER_AC_CNTACR_ALL (0x3f)
 #define QCT_QTIMER_AC_CNTACR_RWPT (1 << 5) /* R/W of CNTP_* regs */
@@ -379,6 +380,22 @@ static void test_qtimer_on_machine(gconstpointer data)
     qtest_end();
 }
 
+/* The cnttid_N properties replace the CNTTID registers a timer derives. */
+static void test_qtimer_cnttid_property(gconstpointer data)
+{
+    const QtimerMachineCfg *mc = data;
+    g_autofree char *args = g_strdup_printf(
+        "-machine %s -global qct-qtimer.cnttid_0=0x1111515 "
+        "-global qct-qtimer.cnttid_1=0x7", mc->machine);
+
+    qtest_start(args);
+    g_assert_cmpuint(qtimer_read32(mc->cfg->csr_base, QCT_QTIMER_AC_CNTTID_0),
+                     ==, 0x1111515);
+    g_assert_cmpuint(qtimer_read32(mc->cfg->csr_base, QCT_QTIMER_AC_CNTTID_1),
+                     ==, 0x7);
+    qtest_end();
+}
+
 int main(int argc, char **argv)
 {
     size_t i;
@@ -390,6 +407,9 @@ int main(int argc, char **argv)
                                                 qtimer_machines[i].machine);
         qtest_add_data_func(path, &qtimer_machines[i], test_qtimer_on_machine);
     }
+
+    qtest_add_data_func("/qct-qtimer/cnttid-property", &qtimer_machines[0],
+                        test_qtimer_cnttid_property);
 
     return g_test_run();
 }
