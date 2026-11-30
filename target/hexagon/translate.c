@@ -439,6 +439,7 @@ static bool pkt_ends_tb(Packet *pkt)
         check_for_opcode(pkt, Y2_isync) ||
         check_for_opcode(pkt, Y2_syncht) ||
         check_for_opcode(pkt, Y2_tlbp) ||
+        check_for_opcode(pkt, Y2_tlbpp) ||
         check_for_opcode(pkt, Y2_tlbw) ||
         check_for_opcode(pkt, Y5_ctlbw) ||
         check_for_opcode(pkt, Y5_tlbasidi)) {
