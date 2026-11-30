@@ -315,7 +315,8 @@ void hexagon_dump(CPUHexagonState *env, FILE *f, int flags)
 #endif
     qemu_fprintf(f, "}\n");
 
-    if (flags & CPU_DUMP_FPU) {
+    /* A core without HVX has no vector registers to dump */
+    if ((flags & CPU_DUMP_FPU) && hex_hvx(env)) {
         qemu_fprintf(f, "Vector Registers = {\n");
         for (int i = 0; i < NUM_VREGS; i++) {
             print_vreg(f, env, i, true);
