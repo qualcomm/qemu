@@ -1,0 +1,48 @@
+diff --git a/src/mesa/compat/c11/threads_posix.h b/src/mesa/compat/c11/threads_posix.h
+index 45cb6075..383075eb 100644
+--- a/src/mesa/compat/c11/threads_posix.h
++++ b/src/mesa/compat/c11/threads_posix.h
+@@ -49,9 +49,19 @@ Configuration macro:
+
+
+ #include <pthread.h>
++/*
++ * glibc 2.43 and later declare once_flag, ONCE_FLAG_INIT and call_once in
++ * <stdlib.h>, which is included above, in the default language mode.  Use
++ * them when they exist instead of defining conflicting ones.
++ */
++#ifdef __once_flag_defined
++#define THREADS_HAVE_SYSTEM_ONCE_FLAG
++#endif
+
+ /*---------------------------- macros ----------------------------*/
++#ifndef THREADS_HAVE_SYSTEM_ONCE_FLAG
+ #define ONCE_FLAG_INIT PTHREAD_ONCE_INIT
++#endif
+ #ifdef INIT_ONCE_STATIC_INIT
+ #define TSS_DTOR_ITERATIONS PTHREAD_DESTRUCTOR_ITERATIONS
+ #else
+@@ -66,7 +76,9 @@ typedef pthread_cond_t  cnd_t;
+ typedef pthread_t       thrd_t;
+ typedef pthread_key_t   tss_t;
+ typedef pthread_mutex_t mtx_t;
++#ifndef THREADS_HAVE_SYSTEM_ONCE_FLAG
+ typedef pthread_once_t  once_flag;
++#endif
+
+
+ /*
+@@ -90,11 +102,13 @@ impl_thrd_routine(void *p)
+
+ /*--------------- 7.25.2 Initialization functions ---------------*/
+ // 7.25.2.1
++#ifndef THREADS_HAVE_SYSTEM_ONCE_FLAG
+ static inline void
+ call_once(once_flag *flag, void (*func)(void))
+ {
+     pthread_once(flag, func);
+ }
++#endif
+
+
+ /*------------- 7.25.3 Condition variable functions -------------*/
