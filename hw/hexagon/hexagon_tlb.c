@@ -32,12 +32,21 @@
 #define GET_PTE_ATR0(entry)  extract64((entry), 59,  1)
 #define GET_PTE_ATR1(entry)  extract64((entry), 60,  1)
 #define GET_PTE_PA35(entry)  extract64((entry), 61,  1)
+#define GET_PTE_HSV39(entry) extract64((entry), 27,  1)
+#define GET_PTE_PA43(entry)  extract64((entry), 61,  1)
+#define GET_PTE_PA4544(entry) extract64((entry), 59, 2)
+/* HSV39 virtual page: VA[38:20], the top bit of the field is reserved */
+#define GET_PTE_HSV39_VPN(entry) extract64((entry), 32, 19)
 #define GET_PTE_G(entry)     extract64((entry), 62,  1)
 #define GET_PTE_V(entry)     extract64((entry), 63,  1)
 
 /* PPD (physical page descriptor) */
 static inline uint64_t GET_PPD(uint64_t entry)
 {
+    if (GET_PTE_HSV39(entry)) {
+        return GET_PTE_PPD(entry) | (GET_PTE_PA43(entry) << 24) |
+               (GET_PTE_PA4544(entry) << 25);
+    }
     return GET_PTE_PPD(entry) | (GET_PTE_PA35(entry) << 24);
 }
 
@@ -54,9 +63,17 @@ typedef enum {
     PGSIZE_64M,
     PGSIZE_256M,
     PGSIZE_1G,
+    /* HSV39 entries have pages of up to 64G */
+    PGSIZE_4G,
+    PGSIZE_16G,
+    PGSIZE_64G,
+    NUM_PGSIZE_TYPES
 } tlb_pgsize_t;
 
-#define NUM_PGSIZE_TYPES (PGSIZE_1G + 1)
+#define NUM_LEGACY_PGSIZE_TYPES (PGSIZE_1G + 1)
+
+/* HSV39 pages start at 1M; the size field is PPD[8:0] */
+#define HSV39_PGSIZE_FIELD_BITS 9
 
 static const uint64_t encmask_2_mask[] = {
     0x0fffLL,                           /* 4k,   0000 */
@@ -69,6 +86,9 @@ static const uint64_t encmask_2_mask[] = {
     0x3ffffffLL,                        /* 64m,  0111 */
     0xfffffffLL,                        /* 256m, 1000 */
     0x3fffffffLL,                       /* 1g,   1001 */
+    0xffffffffLL,                       /* 4g,   1010 */
+    0x3ffffffffLL,                      /* 16g,  1011 */
+    0xfffffffffLL,                      /* 64g,  1100 */
 };
 
 /*
@@ -78,16 +98,27 @@ static const uint64_t encmask_2_mask[] = {
  * field denotes the smallest page, matching get_pgsize() in the reference
  * simulator.
  */
-#define PGSIZE_FIELD_MASK ((1 << NUM_PGSIZE_TYPES) - 1)
+#define PGSIZE_FIELD_MASK ((1 << NUM_LEGACY_PGSIZE_TYPES) - 1)
 
+/*
+ * An HSV39 entry encodes its size the same way, but its smallest page is
+ * 1M and its field is nine bits wide.
+ */
 static inline tlb_pgsize_t hex_tlb_pgsize_type(uint64_t entry)
 {
-    uint32_t field = GET_PTE_PPD(entry) & PGSIZE_FIELD_MASK;
+    if (GET_PTE_HSV39(entry)) {
+        uint32_t field = GET_PTE_PPD(entry) &
+                         ((1 << HSV39_PGSIZE_FIELD_BITS) - 1);
 
-    if (field == 0) {
-        return PGSIZE_4K;
+        return field == 0 ? PGSIZE_1M : PGSIZE_1M + ctz32(field);
+    } else {
+        uint32_t field = GET_PTE_PPD(entry) & PGSIZE_FIELD_MASK;
+
+        if (field == 0) {
+            return PGSIZE_4K;
+        }
+        return ctz32(field);
     }
-    return ctz32(field);
 }
 
 static inline uint64_t hex_tlb_page_size_bytes(uint64_t entry)
@@ -105,12 +136,17 @@ static inline uint64_t hex_tlb_phys_addr(uint64_t entry)
 {
     uint64_t pagemask = encmask_2_mask[hex_tlb_pgsize_type(entry)];
     uint64_t pagenum = hex_tlb_phys_page_num(entry);
-    uint64_t PA = (pagenum << qemu_target_page_bits()) & (~pagemask);
+    /* An HSV39 entry holds PA[45:20], a legacy entry PA[..:12] */
+    unsigned shift = GET_PTE_HSV39(entry) ? 20 : qemu_target_page_bits();
+    uint64_t PA = (pagenum << shift) & (~pagemask);
     return PA;
 }
 
 static inline uint64_t hex_tlb_virt_addr(uint64_t entry)
 {
+    if (GET_PTE_HSV39(entry)) {
+        return GET_PTE_HSV39_VPN(entry) << 20;
+    }
     return (uint64_t)GET_PTE_VPN(entry) << qemu_target_page_bits();
 }
 
@@ -126,6 +162,9 @@ static const char *pgsize_str[NUM_PGSIZE_TYPES] = {
     "64M",
     "256M",
     "1G",
+    "4G",
+    "16G",
+    "64G",
 };
 
 bool hexagon_tlb_dump_entry(MonitorHMP *hmp, uint64_t entry)
@@ -142,6 +181,9 @@ bool hexagon_tlb_dump_entry(MonitorHMP *hmp, uint64_t entry)
                            GET_PTE_ATR0(entry));
         monitor_hmp_printf(hmp, " ASID:0x%02" PRIx64 " VA:0x%08" PRIx64,
                            GET_PTE_ASID(entry), VA);
+        if (GET_PTE_HSV39(entry)) {
+            monitor_hmp_printf(hmp, " HSV39");
+        }
         monitor_hmp_printf(hmp,
                            " X:%" PRId64 " W:%" PRId64 " R:%" PRId64
                            " U:%" PRId64 " C:%" PRId64,
@@ -167,13 +209,20 @@ void hexagon_tlb_dump(MonitorHMP *hmp, HexagonTLBState *tlb)
     for (uint32_t i = 0; i < tlb->num_entries; i++) {
         hexagon_tlb_dump_entry(hmp, tlb->entries[i]);
     }
+    for (uint32_t i = 0; i < tlb->dma_entries; i++) {
+        hexagon_tlb_dump_entry(hmp, tlb->dma_tlb[i]);
+    }
 }
 #endif
 
+/*
+ * HSV39 entries translate 39-bit virtual addresses, so they can only match
+ * a 64-bit probe, and a 32-bit address can only match a legacy entry.
+ */
 static inline bool hex_tlb_entry_match_noperm(uint64_t entry, uint32_t asid,
-                                              uint64_t VA)
+                                              uint64_t VA, bool extended)
 {
-    if (GET_PTE_V(entry)) {
+    if (GET_PTE_V(entry) && GET_PTE_HSV39(entry) == extended) {
         if (GET_PTE_G(entry)) {
             /* Global entry - ignore ASID */
         } else if (asid != NO_ASID) {
@@ -260,7 +309,7 @@ static inline bool hex_tlb_entry_match(uint64_t entry, uint8_t asid,
                                        int32_t *excp, int *cause_code,
                                        int mmu_idx)
 {
-    if (hex_tlb_entry_match_noperm(entry, asid, VA)) {
+    if (hex_tlb_entry_match_noperm(entry, asid, VA, false)) {
         hex_tlb_entry_get_perm(entry, access_type, mmu_idx, prot, excp,
                                cause_code);
         *PA = hex_tlb_phys_addr(entry);
@@ -288,6 +337,11 @@ static bool hex_tlb_is_match(uint64_t entry1, uint64_t entry2,
         return false;
     }
 
+    /* Legacy and HSV39 entries live in different sets and never overlap */
+    if (GET_PTE_HSV39(entry1) != GET_PTE_HSV39(entry2)) {
+        return false;
+    }
+
     if (((vaddr1 <= vaddr2) && (vaddr2 < (vaddr1 + size1))) ||
         ((vaddr2 <= vaddr1) && (vaddr1 < (vaddr2 + size2)))) {
         if (asid1 == asid2) {
@@ -302,22 +356,49 @@ static bool hex_tlb_is_match(uint64_t entry1, uint64_t entry2,
 
 /* Public API */
 
+/* Reduce an index to [0, size) for a table that is not a power of two */
+static uint32_t hex_tlb_wrap(uint32_t index, uint32_t size)
+{
+    index &= pow2ceil(size) - 1;
+    return index >= size ? index - size : index;
+}
+
+uint32_t hexagon_tlb_wrap_index(HexagonTLBState *tlb, uint32_t index)
+{
+    if (tlb->dma_entries && (index & HEX_DMA_TLB_OFFSET)) {
+        return HEX_DMA_TLB_OFFSET +
+               hex_tlb_wrap(index - HEX_DMA_TLB_OFFSET, tlb->dma_entries);
+    }
+    return hex_tlb_wrap(index, tlb->num_entries);
+}
+
+/* The entry at an index returned by hexagon_tlb_wrap_index() */
+static uint64_t *hex_tlb_slot(HexagonTLBState *tlb, uint32_t index)
+{
+    if (index >= HEX_DMA_TLB_OFFSET) {
+        g_assert(index - HEX_DMA_TLB_OFFSET < tlb->dma_entries);
+        return &tlb->dma_tlb[index - HEX_DMA_TLB_OFFSET];
+    }
+    g_assert(index < tlb->num_entries);
+    return &tlb->entries[index];
+}
+
 uint64_t hexagon_tlb_read(HexagonTLBState *tlb, uint32_t index)
 {
-    g_assert(index < tlb->num_entries);
     QEMU_LOCK_GUARD(&tlb->lock);
-    return tlb->entries[index];
+    return *hex_tlb_slot(tlb, index);
 }
 
 uint64_t hexagon_tlb_write(HexagonTLBState *tlb, uint32_t index,
                            uint64_t value)
 {
+    uint64_t *slot;
     uint64_t old;
 
-    g_assert(index < tlb->num_entries);
     QEMU_LOCK_GUARD(&tlb->lock);
-    old = tlb->entries[index];
-    tlb->entries[index] = value;
+    slot = hex_tlb_slot(tlb, index);
+    old = *slot;
+    *slot = value;
     return old;
 }
 
@@ -335,6 +416,15 @@ uint32_t hexagon_tlb_invalidate_asid(HexagonTLBState *tlb, uint32_t asid)
         }
         tlb->entries[i] = deposit64(entry, 63, 1, 0);
         invalidated++;
+    }
+    for (uint32_t i = 0; i < tlb->dma_entries; i++) {
+        uint64_t entry = tlb->dma_tlb[i];
+
+        if (!GET_PTE_V(entry) || GET_PTE_G(entry) ||
+            GET_PTE_ASID(entry) != asid) {
+            continue;
+        }
+        tlb->dma_tlb[i] = deposit64(entry, 63, 1, 0);
     }
 
     return invalidated;
@@ -358,7 +448,7 @@ bool hexagon_tlb_find_match(HexagonTLBState *tlb, uint32_t asid,
             if (*excp == 0) {
                 for (i++; i < tlb->num_entries; i++) {
                     if (hex_tlb_entry_match_noperm(tlb->entries[i], asid,
-                                                   VA)) {
+                                                   VA, false)) {
                         *excp = HEX_EVENT_IMPRECISE;
                         *cause_code = HEX_CAUSE_IMPRECISE_MULTI_TLB_MATCH;
                         break;
@@ -382,7 +472,7 @@ uint32_t hexagon_tlb_lookup(HexagonTLBState *tlb, uint32_t asid,
     *imprecise_exception = 0;
     for (uint32_t i = 0; i < tlb->num_entries; i++) {
         uint64_t entry = tlb->entries[i];
-        if (hex_tlb_entry_match_noperm(entry, asid, VA)) {
+        if (hex_tlb_entry_match_noperm(entry, asid, VA, false)) {
             if (idx != not_found) {
                 *imprecise_exception = HEX_EVENT_IMPRECISE;
                 *cause_code = HEX_CAUSE_IMPRECISE_MULTI_TLB_MATCH;
@@ -405,23 +495,64 @@ uint32_t hexagon_tlb_lookup(HexagonTLBState *tlb, uint32_t asid,
     return idx;
 }
 
+uint32_t hexagon_tlb_lookup_extended(HexagonTLBState *tlb, uint32_t asid,
+                                     uint64_t VA,
+                                     uint32_t *imprecise_exception,
+                                     int *cause_code)
+{
+    uint32_t not_found = 0x80000000;
+    uint32_t idx = not_found;
+
+    QEMU_LOCK_GUARD(&tlb->lock);
+    *imprecise_exception = 0;
+    for (uint32_t i = 0; i < tlb->dma_entries; i++) {
+        if (hex_tlb_entry_match_noperm(tlb->dma_tlb[i], asid, VA, true)) {
+            if (idx != not_found) {
+                *imprecise_exception = HEX_EVENT_IMPRECISE;
+                *cause_code = HEX_CAUSE_IMPRECISE_MULTI_TLB_MATCH;
+                break;
+            }
+            idx = HEX_DMA_TLB_OFFSET + i;
+        }
+    }
+
+    if (idx == not_found) {
+        qemu_log_mask(CPU_LOG_MMU,
+                      "%s: 0x%" PRIx32 ", 0x%016" PRIx64 " => NOT FOUND\n",
+                      __func__, asid, VA);
+    } else {
+        qemu_log_mask(CPU_LOG_MMU,
+                      "%s: 0x%" PRIx32 ", 0x%016" PRIx64 " => %d\n",
+                      __func__, asid, VA, idx);
+    }
+
+    return idx;
+}
+
 /*
  * Return codes:
  * 0 or positive             index of match
  * -1                        multiple matches
  * -2                        no match
+ *
+ * An HSV39 entry is checked against the HSV39 entries, a legacy entry against
+ * the legacy ones.
  */
 int hexagon_tlb_check_overlap(HexagonTLBState *tlb, uint64_t entry,
                               uint64_t index)
 {
+    bool extended = GET_PTE_HSV39(entry);
+    uint32_t count = extended ? tlb->dma_entries : tlb->num_entries;
+    uint32_t base = extended ? HEX_DMA_TLB_OFFSET : 0;
+    uint64_t *entries = extended ? tlb->dma_tlb : tlb->entries;
     int matches = 0;
     int last_match = 0;
 
     QEMU_LOCK_GUARD(&tlb->lock);
-    for (uint32_t i = 0; i < tlb->num_entries; i++) {
-        if (hex_tlb_is_match(entry, tlb->entries[i], false)) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (hex_tlb_is_match(entry, entries[i], false)) {
             matches++;
-            last_match = i;
+            last_match = base + i;
         }
     }
 
@@ -437,6 +568,11 @@ int hexagon_tlb_check_overlap(HexagonTLBState *tlb, uint64_t entry,
 uint32_t hexagon_tlb_get_num_entries(HexagonTLBState *tlb)
 {
     return tlb->num_entries;
+}
+
+uint32_t hexagon_tlb_get_dma_entries(HexagonTLBState *tlb)
+{
+    return tlb->dma_entries;
 }
 
 /* QOM lifecycle */
@@ -464,7 +600,13 @@ static void hexagon_tlb_realize(DeviceState *dev, Error **errp)
                    s->num_entries);
         return;
     }
+    if (s->dma_entries && s->num_entries > HEX_DMA_TLB_OFFSET) {
+        error_setg(errp, "num-entries must not exceed %d when "
+                   "dma-entries is set", HEX_DMA_TLB_OFFSET);
+        return;
+    }
     s->entries = g_new0(uint64_t, s->num_entries);
+    s->dma_tlb = g_new0(uint64_t, s->dma_entries);
 }
 
 static void hexagon_tlb_unrealize(DeviceState *dev)
@@ -472,6 +614,8 @@ static void hexagon_tlb_unrealize(DeviceState *dev)
     HexagonTLBState *s = HEXAGON_TLB(dev);
     g_free(s->entries);
     s->entries = NULL;
+    g_free(s->dma_tlb);
+    s->dma_tlb = NULL;
 }
 
 static void hexagon_tlb_reset_hold(Object *obj, ResetType type)
@@ -482,7 +626,30 @@ static void hexagon_tlb_reset_hold(Object *obj, ResetType type)
     if (s->entries) {
         memset(s->entries, 0, sizeof(uint64_t) * s->num_entries);
     }
+    if (s->dma_tlb) {
+        memset(s->dma_tlb, 0, sizeof(uint64_t) * s->dma_entries);
+    }
 }
+
+static bool hexagon_tlb_dma_needed(void *opaque)
+{
+    HexagonTLBState *s = opaque;
+
+    return s->dma_entries != 0;
+}
+
+static const VMStateDescription vmstate_hexagon_tlb_dma = {
+    .name = "hexagon-tlb/dma",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = hexagon_tlb_dma_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(dma_entries, HexagonTLBState),
+        VMSTATE_VARRAY_UINT32_ALLOC(dma_tlb, HexagonTLBState, dma_entries,
+                                    0, vmstate_info_uint64, uint64_t),
+        VMSTATE_END_OF_LIST()
+    },
+};
 
 static const VMStateDescription vmstate_hexagon_tlb = {
     .name = "hexagon-tlb",
@@ -494,11 +661,17 @@ static const VMStateDescription vmstate_hexagon_tlb = {
                                     0, vmstate_info_uint64, uint64_t),
         VMSTATE_END_OF_LIST()
     },
+    .subsections = (const VMStateDescription * const []) {
+        &vmstate_hexagon_tlb_dma,
+        NULL
+    },
 };
 
 static const Property hexagon_tlb_properties[] = {
     DEFINE_PROP_UINT32("num-entries", HexagonTLBState, num_entries,
                        MAX_TLB_ENTRIES),
+    /* The number of HSV39 entries, which the core indexes from 512 */
+    DEFINE_PROP_UINT32("dma-entries", HexagonTLBState, dma_entries, 0),
 };
 
 static void hexagon_tlb_class_init(ObjectClass *klass, const void *data)
