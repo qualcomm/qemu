@@ -62,14 +62,26 @@ extern "C" {
 #undef setjmp
 #undef longjmp
 /*
- * These functions are not declared in setjmp.h because __aarch64__ defines
- * setjmp to _setjmpex instead. However, they are still defined in libmingwex.a,
- * which gets linked automatically.
+ * __mingw_longjmp is declared by recent mingw-w64 setjmp.h but not by older
+ * ones.  __mingw_setjmp is not declared by any, because __aarch64__ defines
+ * setjmp to _setjmpex instead.  They are defined in libmingwex.a, which gets
+ * linked automatically.
  */
+#ifdef HAVE_MINGW_SETJMP
 int __mingw_setjmp(jmp_buf);
 void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
 #define setjmp(env) __mingw_setjmp(env)
 #define longjmp(env, val) __mingw_longjmp(env, val)
+#else
+/*
+ * Newer mingw-w64 has no __mingw_setjmp.  _setjmpex does not unwind the stack
+ * when it is given a NULL frame, which is how the non-SEH setjmp of mingw-w64
+ * calls it.  setjmp.h declares it.
+ */
+void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
+#define setjmp(env) _setjmpex((env), NULL)
+#define longjmp(env, val) __mingw_longjmp(env, val)
+#endif
 #elif defined(_WIN64)
 /*
  * On windows-x64, setjmp is implemented by _setjmp which needs a second parameter.

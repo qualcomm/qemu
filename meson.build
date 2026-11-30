@@ -3337,7 +3337,22 @@ if host_os == 'windows'
     }
   ''', name: 'mingw setjmp and longjmp')
 
-  if cpu == 'aarch64' and not mingw_has_setjmp_longjmp
+  # Newer mingw-w64 no longer has __mingw_setjmp.  It provides _setjmpex, which
+  # does not unwind the stack when it is given a NULL frame, and a
+  # __mingw_longjmp that never unwinds.
+  mingw_has_setjmpex_longjmp = cc.links('''
+    #include <setjmp.h>
+    int main(void) {
+      extern void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
+      jmp_buf env;
+      _setjmpex(env, NULL);
+      __mingw_longjmp(env, 0);
+    }
+  ''', name: 'mingw _setjmpex and longjmp')
+  config_host_data.set('HAVE_MINGW_SETJMP', mingw_has_setjmp_longjmp)
+
+  if (cpu == 'aarch64' and not mingw_has_setjmp_longjmp and
+      not mingw_has_setjmpex_longjmp)
     error('mingw must provide setjmp/longjmp for windows-arm64')
   endif
 endif
