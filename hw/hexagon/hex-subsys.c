@@ -97,6 +97,7 @@ static DeviceState *tlb_create(HexagonCommonMachineState *hms,
 
     object_property_add_child(OBJECT(hms), "tlb", OBJECT(tlb));
     qdev_prop_set_uint32(tlb, "num-entries", m_cfg->cfgtable.jtlb_size_entries);
+    qdev_prop_set_uint32(tlb, "dma-entries", m_cfg->cfgtable.dma_jtlb_entries);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(tlb), &error_fatal);
 
     return tlb;
