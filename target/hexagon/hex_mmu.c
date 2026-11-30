@@ -36,11 +36,14 @@ static void hex_tlb_flush_all(CPUState *cs)
 
 void hex_tlbw(CPUHexagonState *env, uint32_t index, uint64_t value)
 {
-    uint32_t myidx = fTLB_NONPOW2WRAP(fTLB_IDXMASK(index));
     HexagonTLBState *tlb = env_archcpu(env)->tlb;
+    uint32_t myidx = hexagon_tlb_wrap_index(tlb, index);
     uint64_t old_entry = hexagon_tlb_write(tlb, myidx, value);
     bool old_entry_valid = extract64(old_entry, 63, 1);
-    if (old_entry_valid && hexagon_cpu_mmu_enabled(env)) {
+
+    /* HSV39 entries only match addresses that the core cannot generate */
+    if (old_entry_valid && myidx < HEX_DMA_TLB_OFFSET &&
+        hexagon_cpu_mmu_enabled(env)) {
         hex_tlb_flush_all(env_cpu(env));
     }
     hex_log_tlbw(myidx, value);

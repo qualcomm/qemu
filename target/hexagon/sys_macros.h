@@ -170,10 +170,8 @@
     hex_tlb_check_overlap(env, VALUE, -1)
 #define fTLBR(INDEX) \
     hexagon_tlb_read(env_archcpu(env)->tlb, \
-                     fTLB_NONPOW2WRAP(fTLB_IDXMASK(INDEX)))
-#define fTLBR_EXTENDED(INDEX) \
-    hexagon_tlb_read(env_archcpu(env)->tlb, \
-                     fTLB_NONPOW2WRAP(fTLB_IDXMASK(INDEX)))
+                     hexagon_tlb_wrap_index(env_archcpu(env)->tlb, (INDEX)))
+#define fTLBR_EXTENDED(INDEX) fTLBR(INDEX)
 #define fTLBP(TLBHI) \
     hex_tlb_lookup(env, ((TLBHI) >> 12), ((TLBHI) << 12))
 #define fTLBPP(TLBHI) ({ \
