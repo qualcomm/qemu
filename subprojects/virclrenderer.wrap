@@ -3,3 +3,4 @@ directory = virclrenderer
 
 url = https://git.codelinaro.org/clo/vcl/virglrenderer
 revision = virclrenderer-0.10.4.10
+diff_files = virclrenderer-glibc-once-flag.patch
