@@ -82,7 +82,12 @@ struct QCTQtimerState {
     uint32_t nr_views;
     uint32_t frame_stride;
     uint32_t freq_scale;
+    /* CNTTID_0/1 as set by the "cnttid_0"/"cnttid_1" properties */
+    uint32_t cnttid[2];
 };
+
+/* A cnttid_N property with this value is derived from nr_frames/nr_views */
+#define QCT_QTIMER_CNTTID_DERIVED UINT32_MAX
 
 /*
  * QTimer version register:
@@ -95,8 +100,18 @@ struct QCTQtimerState {
  */
 #define QCT_QTIMER_VERSION_VALUE 0x20020000
 
+/*
+ * CNTTID describes the frames of the timer, one nibble each: bit 0 says that
+ * the first view is implemented, bit 2 that the second view is.  A platform
+ * can set it explicitly (to describe frames that do not all have the same
+ * views, for example); otherwise it is derived from nr_frames and nr_views.
+ */
 static uint32_t qct_qtimer_cnttid(QCTQtimerState *s, unsigned int half)
 {
+    if (s->cnttid[half] != QCT_QTIMER_CNTTID_DERIVED) {
+        return s->cnttid[half];
+    }
+
     uint32_t nibble = 0x1 | (s->nr_views > 1 ? 0x4 : 0x0);
     uint32_t base = half * 8;
     uint32_t cnttid = 0;
@@ -605,6 +620,10 @@ static const Property qct_qtimer_properties[] = {
     DEFINE_PROP_UINT32("nr_frames", QCTQtimerState, nr_frames, 2),
     DEFINE_PROP_UINT32("nr_views", QCTQtimerState, nr_views, 1),
     DEFINE_PROP_UINT32("frame_stride", QCTQtimerState, frame_stride, 0x1000),
+    DEFINE_PROP_UINT32("cnttid_0", QCTQtimerState, cnttid[0],
+                       QCT_QTIMER_CNTTID_DERIVED),
+    DEFINE_PROP_UINT32("cnttid_1", QCTQtimerState, cnttid[1],
+                       QCT_QTIMER_CNTTID_DERIVED),
 };
 
 static void qct_qtimer_class_init(ObjectClass *klass, const void *data)
