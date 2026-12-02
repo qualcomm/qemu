@@ -129,6 +129,14 @@ QEMU_EXTERN_C int daemon(int, int);
 #include <assert.h>
 /* setjmp must be declared before system/os-win32.h
  * because it is redefined there. */
+#if defined(_WIN32) && defined(__aarch64__)
+/*
+ * On windows-arm64, the native longjmp always does SEH stack unwinding, which
+ * crashes with generated code. Ask mingw-w64 for its non-unwinding variants
+ * (setjmp without SEH frame, and __mingw_longjmp). 
+ */
+#define __USE_MINGW_SETJMP_NON_SEH
+#endif
 #include <setjmp.h>
 #include <signal.h>
 #include <libgen.h>

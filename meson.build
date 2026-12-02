@@ -3288,19 +3288,16 @@ endif
 
 if host_os == 'windows'
   mingw_has_setjmp_longjmp = cc.links('''
+    #define __USE_MINGW_SETJMP_NON_SEH
     #include <setjmp.h>
     int main(void) {
-      /*
-       * These functions are not available in setjmp header, but may be
-       * available at link time, from libmingwex.a.
-       */
-      extern int __mingw_setjmp(jmp_buf);
-      extern void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
       jmp_buf env;
-      __mingw_setjmp(env);
-      __mingw_longjmp(env, 0);
+      if (setjmp(env) == 0) {
+        longjmp(env, 1);
+      }
+      return 0;
     }
-  ''', name: 'mingw setjmp and longjmp')
+  ''', name: 'mingw non-SEH setjmp and longjmp')
 
   if cpu == 'aarch64' and not mingw_has_setjmp_longjmp
     error('mingw must provide setjmp/longjmp for windows-arm64')

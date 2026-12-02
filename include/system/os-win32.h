@@ -52,25 +52,13 @@ typedef struct sockaddr_un {
 extern "C" {
 #endif
 
-#if defined(__aarch64__)
 /*
- * On windows-arm64, setjmp is available in only one variant, and longjmp always
- * does stack unwinding. This crash with generated code.
- * Thus, we use another implementation of setjmp (not windows one), coming from
- * mingw, which never performs stack unwinding.
+ * On windows-arm64, the Windows longjmp always does stack unwinding, which
+ * crashes with generated code. osdep.h defines __USE_MINGW_SETJMP_NON_SEH
+ * before including <setjmp.h>, so mingw-w64 provides a setjmp that stores no
+ * SEH frame and a __mingw_longjmp that never unwinds. Nothing to do here.
  */
-#undef setjmp
-#undef longjmp
-/*
- * These functions are not declared in setjmp.h because __aarch64__ defines
- * setjmp to _setjmpex instead. However, they are still defined in libmingwex.a,
- * which gets linked automatically.
- */
-int __mingw_setjmp(jmp_buf);
-void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
-#define setjmp(env) __mingw_setjmp(env)
-#define longjmp(env, val) __mingw_longjmp(env, val)
-#elif defined(_WIN64)
+#if defined(_WIN64) && !defined(__aarch64__)
 /*
  * On windows-x64, setjmp is implemented by _setjmp which needs a second parameter.
  * If this parameter is NULL, longjump does no stack unwinding.
@@ -79,7 +67,7 @@ void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
  */
 # undef setjmp
 # define setjmp(env) _setjmp(env, NULL)
-#endif /* __aarch64__ */
+#endif /* _WIN64 && !__aarch64__ */
 /* QEMU uses sigsetjmp()/siglongjmp() as the portable way to specify
  * "longjmp and don't touch the signal masks". Since we know that the
  * savemask parameter will always be zero we can safely define these
