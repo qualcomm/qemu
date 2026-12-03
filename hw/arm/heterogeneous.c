@@ -7,8 +7,8 @@
  *   qemu-system -target aarch64,riscv64 -M heterogeneous
  *
  * Each cpu has its own view of memory. Devices and SRAM are shared, while
- * RAM is private: it is split in two halves, one per cpu, both mapped at the
- * same address.
+ * RAM is private: machine RAM size is fixed (1 GiB), and it is split in two
+ * halves, one per cpu, both mapped at the same address.
  *
  * Each cpu has its own interrupt controller, only visible in its view of
  * memory.
@@ -21,7 +21,7 @@
  *   0x0c000000 - 0x0c5fffff: riscv64 only: PLIC
  *   0x10000000 - 0x100000ff: UART (16550, shared by all cpus)
  *   0x20000000 - 0x2000ffff: shared SRAM (e.g. for mailboxes)
- *   0x40000000 - ...       : private RAM (half of -m), cpu reset address
+ *   0x40000000 - 0x5fffffff: private RAM (512 MiB), cpu reset address
  *
  * Interrupts:
  *   aarch64 cpu starts at EL1 (no EL2/EL3), GICv3 has no security extensions.
@@ -80,7 +80,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(HeterogeneousMachineState, HETEROGENEOUS_MACHINE)
 #define HETEROGENEOUS_SRAM_SIZE         (64 * KiB)
 #define HETEROGENEOUS_RAM_BASE          0x40000000
 #define HETEROGENEOUS_RESET_ADDR        HETEROGENEOUS_RAM_BASE
-#define HETEROGENEOUS_RAM_MIN_SIZE      (256 * MiB)
+#define HETEROGENEOUS_RAM_SIZE          (1 * GiB)
 
 /* aarch64 interrupt controller */
 #define HETEROGENEOUS_GIC_DIST_BASE     0x08000000
@@ -377,10 +377,10 @@ static void heterogeneous_init(MachineState *machine)
         }
     }
 
-    if (machine->ram_size < HETEROGENEOUS_RAM_MIN_SIZE) {
-        error_report("machine %s requires at least %" PRIu64 " MiB of RAM",
+    if (machine->ram_size != HETEROGENEOUS_RAM_SIZE) {
+        error_report("machine %s requires exactly %" PRIu64 " MiB of RAM",
                      MACHINE_GET_CLASS(machine)->name,
-                     (uint64_t)HETEROGENEOUS_RAM_MIN_SIZE / MiB);
+                     (uint64_t)HETEROGENEOUS_RAM_SIZE / MiB);
         exit(1);
     }
 
@@ -423,7 +423,7 @@ static void heterogeneous_machine_class_init(ObjectClass *oc,
     mc->min_cpus = 2;
     mc->max_cpus = 2;
     mc->default_cpus = 2;
-    mc->default_ram_size = HETEROGENEOUS_RAM_MIN_SIZE;
+    mc->default_ram_size = HETEROGENEOUS_RAM_SIZE;
     mc->default_ram_id = "heterogeneous.ram";
     mc->minimum_page_bits = 12;
     mc->no_parallel = 1;
