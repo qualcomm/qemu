@@ -35,8 +35,10 @@
  * different content for each cpu.
  *
  * aarch64 cpu boots the image given with -kernel (mandatory), either a Linux
- * kernel or an ELF file. riscv64 cpu image must be loaded in its address
- * space with:
+ * kernel or an ELF file. A device tree describing what aarch64 cpu sees is
+ * generated, so Linux can boot with shared UART as console.
+ *
+ * riscv64 cpu image must be loaded in its address space with:
  *   -device loader,file=<elf>,cpu-num=1
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -59,6 +61,7 @@
 #include "hw/core/sysbus.h"
 #include "hw/arm/boot.h"
 #include "hw/arm/bsa.h"
+#include "hw/arm/fdt.h"
 #include "hw/intc/arm_gicv3.h"
 #include "hw/intc/riscv_aclint.h"
 #include "hw/intc/sifive_plic.h"
@@ -66,6 +69,7 @@
 #include "target/arm/gtimer.h"
 #include "qobject/qlist.h"
 #include "system/address-spaces.h"
+#include "system/device_tree.h"
 #include "system/memory.h"
 #include "system/reset.h"
 #include "system/system.h"
@@ -78,6 +82,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(HeterogeneousMachineState, HETEROGENEOUS_MACHINE)
 #define HETEROGENEOUS_RISCV_CPU_TYPE    "rv64-riscv-cpu"
 
 #define HETEROGENEOUS_UART_BASE         0x10000000
+#define HETEROGENEOUS_UART_SIZE         0x100
 #define HETEROGENEOUS_UART_BAUDBASE     115200
 #define HETEROGENEOUS_SRAM_BASE         0x20000000
 #define HETEROGENEOUS_SRAM_SIZE         (64 * KiB)
@@ -87,7 +92,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(HeterogeneousMachineState, HETEROGENEOUS_MACHINE)
 
 /* aarch64 interrupt controller */
 #define HETEROGENEOUS_GIC_DIST_BASE     0x08000000
+#define HETEROGENEOUS_GIC_DIST_SIZE     0x10000
 #define HETEROGENEOUS_GIC_REDIST_BASE   0x080a0000
+#define HETEROGENEOUS_GIC_REDIST_SIZE   0x20000
 #define HETEROGENEOUS_GIC_NUM_SPIS      32
 #define HETEROGENEOUS_GIC_UART_SPI      1
 
@@ -135,6 +142,7 @@ struct HeterogeneousMachineState {
     DeviceState *plic;
     DeviceState *uart_irq_split;
     struct arm_boot_info bootinfo;
+    int fdt_size;
 };
 
 static const char *const heterogeneous_targets[] = { "aarch64", "riscv64" };
@@ -369,6 +377,98 @@ static qemu_irq heterogeneous_shared_irq(HeterogeneousMachineState *s,
     return qdev_get_gpio_in(split, 0);
 }
 
+/*
+ * Device tree for aarch64 cpu, describing what it can see (a subset of virt
+ * machine). Memory node and /chosen properties are added by arm boot code.
+ */
+static void heterogeneous_create_fdt(HeterogeneousMachineState *s)
+{
+    MachineState *ms = MACHINE(s);
+    const char timer_compat[] = "arm,armv8-timer\0arm,armv7-timer";
+    g_autofree char *gic_name = NULL;
+    g_autofree char *uart_name = NULL;
+    uint32_t gic_phandle;
+    void *fdt;
+
+    fdt = create_device_tree(&s->fdt_size);
+    if (!fdt) {
+        error_report("create_device_tree() failed");
+        exit(1);
+    }
+    ms->fdt = fdt;
+
+    qemu_fdt_setprop_string(fdt, "/", "compatible", "linux,dummy-virt");
+    qemu_fdt_setprop_string(fdt, "/", "model", "QEMU heterogeneous (aarch64)");
+    qemu_fdt_setprop_cell(fdt, "/", "#address-cells", 2);
+    qemu_fdt_setprop_cell(fdt, "/", "#size-cells", 2);
+    qemu_fdt_add_subnode(fdt, "/chosen");
+
+    /* single cpu, MPIDR affinity 0: no enable-method needed */
+    qemu_fdt_add_subnode(fdt, "/cpus");
+    qemu_fdt_setprop_cell(fdt, "/cpus", "#address-cells", 1);
+    qemu_fdt_setprop_cell(fdt, "/cpus", "#size-cells", 0);
+    qemu_fdt_add_subnode(fdt, "/cpus/cpu@0");
+    qemu_fdt_setprop_string(fdt, "/cpus/cpu@0", "device_type", "cpu");
+    qemu_fdt_setprop_string(fdt, "/cpus/cpu@0", "compatible", "arm,armv8");
+    qemu_fdt_setprop_cell(fdt, "/cpus/cpu@0", "reg", 0);
+
+    /* GICv3 */
+    gic_phandle = qemu_fdt_alloc_phandle(fdt);
+    qemu_fdt_setprop_cell(fdt, "/", "interrupt-parent", gic_phandle);
+    gic_name = g_strdup_printf("/intc@%x", HETEROGENEOUS_GIC_DIST_BASE);
+    qemu_fdt_add_subnode(fdt, gic_name);
+    qemu_fdt_setprop_string(fdt, gic_name, "compatible", "arm,gic-v3");
+    qemu_fdt_setprop_cell(fdt, gic_name, "#interrupt-cells", 3);
+    qemu_fdt_setprop(fdt, gic_name, "interrupt-controller", NULL, 0);
+    qemu_fdt_setprop_cell(fdt, gic_name, "#redistributor-regions", 1);
+    qemu_fdt_setprop_sized_cells(fdt, gic_name, "reg",
+                                 2, HETEROGENEOUS_GIC_DIST_BASE,
+                                 2, HETEROGENEOUS_GIC_DIST_SIZE,
+                                 2, HETEROGENEOUS_GIC_REDIST_BASE,
+                                 2, HETEROGENEOUS_GIC_REDIST_SIZE);
+    qemu_fdt_setprop_cell(fdt, gic_name, "phandle", gic_phandle);
+
+    /* generic timer */
+    qemu_fdt_add_subnode(fdt, "/timer");
+    qemu_fdt_setprop(fdt, "/timer", "compatible",
+                     timer_compat, sizeof(timer_compat));
+    qemu_fdt_setprop(fdt, "/timer", "always-on", NULL, 0);
+    qemu_fdt_setprop_cells(fdt, "/timer", "interrupts",
+        GIC_FDT_IRQ_TYPE_PPI, INTID_TO_PPI(ARCH_TIMER_S_EL1_IRQ),
+        GIC_FDT_IRQ_FLAGS_LEVEL_HI,
+        GIC_FDT_IRQ_TYPE_PPI, INTID_TO_PPI(ARCH_TIMER_NS_EL1_IRQ),
+        GIC_FDT_IRQ_FLAGS_LEVEL_HI,
+        GIC_FDT_IRQ_TYPE_PPI, INTID_TO_PPI(ARCH_TIMER_VIRT_IRQ),
+        GIC_FDT_IRQ_FLAGS_LEVEL_HI,
+        GIC_FDT_IRQ_TYPE_PPI, INTID_TO_PPI(ARCH_TIMER_NS_EL2_IRQ),
+        GIC_FDT_IRQ_FLAGS_LEVEL_HI);
+
+    /* shared UART, used as console */
+    uart_name = g_strdup_printf("/uart@%x", HETEROGENEOUS_UART_BASE);
+    qemu_fdt_add_subnode(fdt, uart_name);
+    qemu_fdt_setprop_string(fdt, uart_name, "compatible", "ns16550a");
+    qemu_fdt_setprop_sized_cells(fdt, uart_name, "reg",
+                                 2, HETEROGENEOUS_UART_BASE,
+                                 2, HETEROGENEOUS_UART_SIZE);
+    /* baudbase is input clock divided by 16 */
+    qemu_fdt_setprop_cell(fdt, uart_name, "clock-frequency",
+                          HETEROGENEOUS_UART_BAUDBASE * 16);
+    qemu_fdt_setprop_cells(fdt, uart_name, "interrupts",
+                           GIC_FDT_IRQ_TYPE_SPI, HETEROGENEOUS_GIC_UART_SPI,
+                           GIC_FDT_IRQ_FLAGS_LEVEL_HI);
+    qemu_fdt_setprop_string(fdt, "/chosen", "stdout-path", uart_name);
+}
+
+static void *heterogeneous_get_dtb(const struct arm_boot_info *binfo,
+                                   int *fdt_size)
+{
+    const HeterogeneousMachineState *s =
+        container_of(binfo, HeterogeneousMachineState, bootinfo);
+
+    *fdt_size = s->fdt_size;
+    return MACHINE(s)->fdt;
+}
+
 static void heterogeneous_init(MachineState *machine)
 {
     HeterogeneousMachineState *s = HETEROGENEOUS_MACHINE(machine);
@@ -429,6 +529,14 @@ static void heterogeneous_init(MachineState *machine)
     s->bootinfo.ram_size = machine->ram_size / HETEROGENEOUS_NUM_CLUSTERS;
     s->bootinfo.loader_start = HETEROGENEOUS_RAM_BASE;
     s->bootinfo.board_id = -1;
+    /*
+     * DTB location for ELF images loaded at start of RAM (Linux kernels get
+     * it placed after kernel and initrd).
+     */
+    s->bootinfo.dtb_start = HETEROGENEOUS_RAM_BASE + s->bootinfo.ram_size -
+                            2 * MiB;
+    s->bootinfo.get_dtb = heterogeneous_get_dtb;
+    heterogeneous_create_fdt(s);
     arm_load_kernel(ARM_CPU(s->cpus[HETEROGENEOUS_CLUSTER_ARM]), machine,
                     &s->bootinfo);
 }
