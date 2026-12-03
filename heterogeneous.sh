@@ -4,6 +4,8 @@
 # Build qemu-system and bare metal tests, then run them on heterogeneous
 # machine (aarch64 + riscv64 cpus sharing a UART).
 # Tests to run are selected with TESTS (default: "hello irq").
+# If LINUX_AARCH64 is set, boot this Linux kernel on aarch64 cpu instead, with
+# riscv64 cpu printing a message every second (exit with Ctrl-a x).
 # Extra arguments are passed to QEMU (e.g. -accel tcg,thread=single).
 
 set -euo pipefail
@@ -23,6 +25,14 @@ mkdir -p "$out"
 make -s -C "$out" -f "$src/tests/heterogeneous/Makefile"
 
 set -x
+if [ -n "${LINUX_AARCH64:-}" ]; then
+    exec "$build/qemu-system" \
+        -target aarch64,riscv64 -M heterogeneous -nographic \
+        -kernel "$LINUX_AARCH64" \
+        -device loader,file="$out/ticker-riscv64.elf",cpu-num=1 \
+        "$@"
+fi
+
 for test in ${TESTS:-hello irq}; do
     echo "== $test"
     timeout 30 "$build/qemu-system" \
