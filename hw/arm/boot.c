@@ -47,6 +47,15 @@
 
 #define BOOTLOADER_MAX_SIZE         (4 * KiB)
 
+/*
+ * Machines with heterogeneous cpus may have cpus of other architectures:
+ * they are not reset nor booted by this code, and board must handle them.
+ */
+static bool arm_boot_is_arm_cpu(CPUState *cs)
+{
+    return object_dynamic_cast(OBJECT(cs), TYPE_ARM_CPU);
+}
+
 AddressSpace *arm_boot_address_space(ARMCPU *cpu,
                                      const struct arm_boot_info *info)
 {
@@ -1108,6 +1117,9 @@ static void arm_setup_direct_kernel_boot(ARMCPU *cpu,
     info->is_linux = is_linux;
 
     for (cs = first_cpu; cs; cs = CPU_NEXT(cs)) {
+        if (!arm_boot_is_arm_cpu(cs)) {
+            continue;
+        }
         ARM_CPU(cs)->env.boot_info = info;
     }
 }
@@ -1190,6 +1202,9 @@ void arm_load_kernel(ARMCPU *cpu, MachineState *ms, struct arm_boot_info *info)
      * arranging that we start it correctly.
      */
     for (cs = first_cpu; cs; cs = CPU_NEXT(cs)) {
+        if (!arm_boot_is_arm_cpu(cs)) {
+            continue;
+        }
         qemu_register_reset(do_cpu_reset, ARM_CPU(cs));
         nb_cpus++;
     }
@@ -1257,6 +1272,9 @@ void arm_load_kernel(ARMCPU *cpu, MachineState *ms, struct arm_boot_info *info)
         for (cs = first_cpu; cs; cs = CPU_NEXT(cs)) {
             Object *cpuobj = OBJECT(cs);
 
+            if (!arm_boot_is_arm_cpu(cs)) {
+                continue;
+            }
             object_property_set_int(cpuobj, "psci-conduit", info->psci_conduit,
                                     &error_abort);
             /* Secondary CPUs start in PSCI powered-down state.  */
