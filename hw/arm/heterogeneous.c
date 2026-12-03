@@ -71,7 +71,7 @@
 OBJECT_DECLARE_SIMPLE_TYPE(HeterogeneousMachineState, HETEROGENEOUS_MACHINE)
 
 /* avoid including target headers, this file is target agnostic */
-#define HETEROGENEOUS_ARM_CPU_TYPE      "cortex-a57-arm-cpu"
+#define HETEROGENEOUS_ARM_CPU_TYPE      "max-arm-cpu"
 #define HETEROGENEOUS_RISCV_CPU_TYPE    "rv64-riscv-cpu"
 
 #define HETEROGENEOUS_UART_BASE         0x10000000
