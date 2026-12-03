@@ -10,6 +10,10 @@
 #   hello: print a message from each cpu
 #   irq:   check interrupts (software, timer, shared UART) on each cpu
 #
+# Programs (riscv64 only, not run by check):
+#   ticker: print a message every second, forever. Meant to run next to a
+#           Linux kernel booted on aarch64 cpu.
+#
 # Requires clang and ld.lld with aarch64 and riscv64 support.
 #
 # Usage (from build directory):
@@ -38,8 +42,9 @@ EXTRA_irq_aarch64 := aarch64/vectors.S
 EXTRA_irq_riscv64 := riscv64/trap.S
 
 TESTS := $(foreach t,$(TEST_NAMES),$(foreach a,$(ARCHS),$(OUT)/$(t)-$(a).elf))
+PROGRAMS := $(OUT)/ticker-riscv64.elf
 
-all: $(TESTS)
+all: $(TESTS) $(PROGRAMS)
 
 define test_rule
 $(OUT)/$(1)-$(2).elf: $(SRC_DIR)$(2)/boot.S $(SRC_DIR)$(2)/$(1).c \
@@ -50,6 +55,7 @@ $(OUT)/$(1)-$(2).elf: $(SRC_DIR)$(2)/boot.S $(SRC_DIR)$(2)/$(1).c \
 endef
 $(foreach t,$(TEST_NAMES),$(foreach a,$(ARCHS),\
     $(eval $(call test_rule,$(t),$(a)))))
+$(eval $(call test_rule,ticker,riscv64))
 
 check: $(addprefix check-,$(TEST_NAMES))
 
@@ -63,6 +69,6 @@ check-%: $(OUT)/%-aarch64.elf $(OUT)/%-riscv64.elf
 		echo "PASS: $*"
 
 clean:
-	rm -f $(TESTS) $(addprefix $(OUT)/,$(addsuffix .out,$(TEST_NAMES)))
+	rm -f $(TESTS) $(PROGRAMS) $(addprefix $(OUT)/,$(addsuffix .out,$(TEST_NAMES)))
 
 .PHONY: all check clean
