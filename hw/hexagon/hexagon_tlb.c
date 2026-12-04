@@ -40,6 +40,18 @@
 #define GET_PTE_G(entry)     extract64((entry), 62,  1)
 #define GET_PTE_V(entry)     extract64((entry), 63,  1)
 
+/*
+ * Which kind of entry a slot holds depends on the table that it is in, not on
+ * TLB[27]: the legacy table is indexed below HEX_DMA_TLB_OFFSET, and in a
+ * legacy entry bit 27 is only part of the cacheability bits that tlbr reads
+ * back.  The entry is written to the slot as it is, and decoded as the kind
+ * of its table.
+ */
+static inline uint64_t hex_tlb_as_kind(uint64_t entry, bool extended)
+{
+    return deposit64(entry, 27, 1, extended);
+}
+
 /* PPD (physical page descriptor) */
 static inline uint64_t GET_PPD(uint64_t entry)
 {
@@ -167,12 +179,15 @@ static const char *pgsize_str[NUM_PGSIZE_TYPES] = {
     "64G",
 };
 
-bool hexagon_tlb_dump_entry(MonitorHMP *hmp, uint64_t entry)
+bool hexagon_tlb_dump_entry(MonitorHMP *hmp, uint64_t raw_entry,
+                            bool extended)
 {
+    uint64_t entry = hex_tlb_as_kind(raw_entry, extended);
+
     if (GET_PTE_V(entry)) {
         uint64_t PA = hex_tlb_phys_addr(entry);
         uint64_t VA = hex_tlb_virt_addr(entry);
-        monitor_hmp_printf(hmp, "0x%016" PRIx64 ": ", entry);
+        monitor_hmp_printf(hmp, "0x%016" PRIx64 ": ", raw_entry);
         monitor_hmp_printf(hmp, "V:%" PRId64 " G:%" PRId64
                            " A1:%" PRId64 " A0:%" PRId64,
                            GET_PTE_V(entry),
@@ -207,10 +222,10 @@ void hexagon_tlb_dump(MonitorHMP *hmp, HexagonTLBState *tlb)
 {
     QEMU_LOCK_GUARD(&tlb->lock);
     for (uint32_t i = 0; i < tlb->num_entries; i++) {
-        hexagon_tlb_dump_entry(hmp, tlb->entries[i]);
+        hexagon_tlb_dump_entry(hmp, tlb->entries[i], false);
     }
     for (uint32_t i = 0; i < tlb->dma_entries; i++) {
-        hexagon_tlb_dump_entry(hmp, tlb->dma_tlb[i]);
+        hexagon_tlb_dump_entry(hmp, tlb->dma_tlb[i], true);
     }
 }
 #endif
@@ -383,8 +398,10 @@ static uint64_t *hex_tlb_slot(HexagonTLBState *tlb, uint32_t index)
     return &tlb->entries[index];
 }
 
-bool hexagon_tlb_decode_entry(uint64_t entry, HexagonTLBMapping *mapping)
+bool hexagon_tlb_decode_entry(uint64_t raw_entry, HexagonTLBMapping *mapping)
 {
+    /* Only the legacy entries are mapped */
+    uint64_t entry = hex_tlb_as_kind(raw_entry, false);
     uint64_t size;
 
     if (!GET_PTE_V(entry)) {
@@ -460,12 +477,14 @@ bool hexagon_tlb_find_match(HexagonTLBState *tlb, uint32_t asid,
 
     QEMU_LOCK_GUARD(&tlb->lock);
     for (uint32_t i = 0; i < tlb->num_entries; i++) {
-        if (hex_tlb_entry_match(tlb->entries[i], asid, VA, access_type,
-                                PA, prot, size, excp, cause_code, mmu_idx)) {
+        if (hex_tlb_entry_match(hex_tlb_as_kind(tlb->entries[i], false), asid,
+                                VA, access_type, PA, prot, size, excp,
+                                cause_code, mmu_idx)) {
             if (*excp == 0) {
                 for (i++; i < tlb->num_entries; i++) {
-                    if (hex_tlb_entry_match_noperm(tlb->entries[i], asid,
-                                                   VA, false)) {
+                    if (hex_tlb_entry_match_noperm(
+                            hex_tlb_as_kind(tlb->entries[i], false), asid,
+                            VA, false)) {
                         *excp = HEX_EVENT_IMPRECISE;
                         *cause_code = HEX_CAUSE_IMPRECISE_MULTI_TLB_MATCH;
                         break;
@@ -488,7 +507,7 @@ uint32_t hexagon_tlb_lookup(HexagonTLBState *tlb, uint32_t asid,
     QEMU_LOCK_GUARD(&tlb->lock);
     *imprecise_exception = 0;
     for (uint32_t i = 0; i < tlb->num_entries; i++) {
-        uint64_t entry = tlb->entries[i];
+        uint64_t entry = hex_tlb_as_kind(tlb->entries[i], false);
         if (hex_tlb_entry_match_noperm(entry, asid, VA, false)) {
             if (idx != not_found) {
                 *imprecise_exception = HEX_EVENT_IMPRECISE;
@@ -523,7 +542,8 @@ uint32_t hexagon_tlb_lookup_extended(HexagonTLBState *tlb, uint32_t asid,
     QEMU_LOCK_GUARD(&tlb->lock);
     *imprecise_exception = 0;
     for (uint32_t i = 0; i < tlb->dma_entries; i++) {
-        if (hex_tlb_entry_match_noperm(tlb->dma_tlb[i], asid, VA, true)) {
+        if (hex_tlb_entry_match_noperm(hex_tlb_as_kind(tlb->dma_tlb[i], true),
+                                       asid, VA, true)) {
             if (idx != not_found) {
                 *imprecise_exception = HEX_EVENT_IMPRECISE;
                 *cause_code = HEX_CAUSE_IMPRECISE_MULTI_TLB_MATCH;
@@ -567,7 +587,8 @@ int hexagon_tlb_check_overlap(HexagonTLBState *tlb, uint64_t entry,
 
     QEMU_LOCK_GUARD(&tlb->lock);
     for (uint32_t i = 0; i < count; i++) {
-        if (hex_tlb_is_match(entry, entries[i], false)) {
+        if (hex_tlb_is_match(entry, hex_tlb_as_kind(entries[i], extended),
+                             false)) {
             matches++;
             last_match = base + i;
         }

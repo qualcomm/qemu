@@ -78,7 +78,7 @@ int hexagon_tlb_check_overlap(HexagonTLBState *tlb, uint64_t entry,
 
 void hexagon_tlb_dump(MonitorHMP *hmp, HexagonTLBState *tlb);
 
-bool hexagon_tlb_dump_entry(MonitorHMP *hmp, uint64_t entry);
+bool hexagon_tlb_dump_entry(MonitorHMP *hmp, uint64_t entry, bool extended);
 
 uint32_t hexagon_tlb_get_num_entries(HexagonTLBState *tlb);
 
