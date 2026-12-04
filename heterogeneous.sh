@@ -29,7 +29,7 @@ for test in ${TESTS:-hello irq}; do
         -target aarch64,riscv64 -M heterogeneous \
         -display none -monitor none -serial stdio \
         -semihosting-config enable=on,target=native \
-        -device loader,file="$out/$test-aarch64.elf",cpu-num=0 \
+        -kernel "$out/$test-aarch64.elf" \
         -device loader,file="$out/$test-riscv64.elf",cpu-num=1 \
         "$@"
 done
