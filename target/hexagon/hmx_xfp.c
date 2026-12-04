@@ -105,7 +105,7 @@ HexagonXfp hexagon_xfp_from_fp(const HmxConfig *hmx_cfg,
     if (normalize && in_denorm) {
         uint64_t tmp = mag_out << (64 - (frac_in + 1));
         int32_t normalizing_shift = COUNT_LEADING_ZEROS_8(tmp);
-        mag_out <<= normalizing_shift;
+        mag_out = normalizing_shift < 64 ? mag_out << normalizing_shift : 0;
         out_xfp.exp -= normalizing_shift;
     }
 
@@ -635,7 +635,7 @@ HmxXfp hmx_xfp_decode_fp16(HexagonXfpUsr usr, uint16_t in)
     if (in_denorm) {
         uint64_t tmp = mag_out << (64 - 11);
         int32_t normalizing_shift = COUNT_LEADING_ZEROS_8(tmp);
-        mag_out <<= normalizing_shift;
+        mag_out = normalizing_shift < 64 ? mag_out << normalizing_shift : 0;
         out_exp -= normalizing_shift;
     }
 
