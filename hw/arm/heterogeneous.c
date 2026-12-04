@@ -19,7 +19,7 @@
  *   0x08000000 - 0x0800ffff: aarch64 only: GICv3 distributor
  *   0x080a0000 - 0x080bffff: aarch64 only: GICv3 redistributor
  *   0x0c000000 - 0x0c5fffff: riscv64 only: PLIC
- *   0x10000000 - 0x100000ff: UART (16550, shared by all cpus)
+ *   0x10000000 - 0x100000ff: UART (16550, one private to each cpu)
  *   0x20000000 - 0x2000ffff: shared SRAM (e.g. for mailboxes)
  *   0x40000000 - 0x5fffffff: private RAM (512 MiB), cpu reset address
  *
@@ -28,7 +28,11 @@
  *   Generic timer is wired on PPIs (NS EL1 physical timer is INTID 30).
  *   riscv64 cpu has hart ID 1. ACLINT drives MSIP/MTIP, PLIC (contexts: 0 is
  *   M-mode, 1 is S-mode) drives MEIP/SEIP.
- *   UART interrupt is routed to both: GIC SPI 1 (INTID 33), PLIC source 10.
+ *   UART interrupt is GIC SPI 1 (INTID 33) for aarch64 cpu, and PLIC source
+ *   10 for riscv64 cpu.
+ *
+ * UART of aarch64 cpu is connected to first serial port (-serial), UART of
+ * riscv64 cpu to the second.
  *
  * Each cpu lives in its own cluster, so translated code is never shared
  * between them. This is mandatory, since the same physical address holds
@@ -36,7 +40,7 @@
  *
  * aarch64 cpu boots the image given with -kernel (mandatory), either a Linux
  * kernel or an ELF file. A device tree describing what aarch64 cpu sees is
- * generated, so Linux can boot with shared UART as console.
+ * generated, so Linux can boot with its UART as console.
  *
  * riscv64 cpu image must be loaded in its address space with:
  *   -device loader,file=<elf>,cpu-num=1
@@ -57,7 +61,6 @@
 #include "hw/core/cpu.h"
 #include "hw/cpu/cluster.h"
 #include "hw/char/serial-mm.h"
-#include "hw/core/split-irq.h"
 #include "hw/core/sysbus.h"
 #include "hw/arm/boot.h"
 #include "hw/arm/bsa.h"
@@ -140,7 +143,6 @@ struct HeterogeneousMachineState {
     CPUState *cpus[HETEROGENEOUS_NUM_CLUSTERS];
     DeviceState *gic;
     DeviceState *plic;
-    DeviceState *uart_irq_split;
     struct arm_boot_info bootinfo;
     int fdt_size;
 };
@@ -363,20 +365,6 @@ static void heterogeneous_create_riscv_intc(HeterogeneousMachineState *s)
                                            HETEROGENEOUS_RISCV_IRQ_M_EXT));
 }
 
-/* shared devices interrupts are routed to interrupt controllers of all cpus */
-static qemu_irq heterogeneous_shared_irq(HeterogeneousMachineState *s,
-                                         int gic_spi, int plic_source)
-{
-    DeviceState *split = qdev_new(TYPE_SPLIT_IRQ);
-
-    qdev_prop_set_uint32(split, "num-lines", 2);
-    qdev_realize_and_unref(split, NULL, &error_fatal);
-    qdev_connect_gpio_out(split, 0, qdev_get_gpio_in(s->gic, gic_spi));
-    qdev_connect_gpio_out(split, 1, qdev_get_gpio_in(s->plic, plic_source));
-
-    return qdev_get_gpio_in(split, 0);
-}
-
 /*
  * Device tree for aarch64 cpu, describing what it can see (a subset of virt
  * machine). Memory node and /chosen properties are added by arm boot code.
@@ -443,7 +431,7 @@ static void heterogeneous_create_fdt(HeterogeneousMachineState *s)
         GIC_FDT_IRQ_TYPE_PPI, INTID_TO_PPI(ARCH_TIMER_NS_EL2_IRQ),
         GIC_FDT_IRQ_FLAGS_LEVEL_HI);
 
-    /* shared UART, used as console */
+    /* UART, used as console */
     uart_name = g_strdup_printf("/uart@%x", HETEROGENEOUS_UART_BASE);
     qemu_fdt_add_subnode(fdt, uart_name);
     qemu_fdt_setprop_string(fdt, uart_name, "compatible", "ns16550a");
@@ -518,11 +506,19 @@ static void heterogeneous_init(MachineState *machine)
     heterogeneous_create_arm_intc(s);
     heterogeneous_create_riscv_intc(s);
 
-    /* devices */
-    serial_mm_init(sysmem, HETEROGENEOUS_UART_BASE, 0,
-                   heterogeneous_shared_irq(s, HETEROGENEOUS_GIC_UART_SPI,
-                                            HETEROGENEOUS_PLIC_UART_SOURCE),
+    /*
+     * devices: each cpu has its own UART, at the same address, so their
+     * output is never mixed
+     */
+    serial_mm_init(&s->cpu_mem[HETEROGENEOUS_CLUSTER_ARM],
+                   HETEROGENEOUS_UART_BASE, 0,
+                   qdev_get_gpio_in(s->gic, HETEROGENEOUS_GIC_UART_SPI),
                    HETEROGENEOUS_UART_BAUDBASE, serial_hd(0),
+                   DEVICE_LITTLE_ENDIAN);
+    serial_mm_init(&s->cpu_mem[HETEROGENEOUS_CLUSTER_RISCV],
+                   HETEROGENEOUS_UART_BASE, 0,
+                   qdev_get_gpio_in(s->plic, HETEROGENEOUS_PLIC_UART_SOURCE),
+                   HETEROGENEOUS_UART_BAUDBASE, serial_hd(1),
                    DEVICE_LITTLE_ENDIAN);
 
     /* aarch64 cpu boots kernel, loaded in its private RAM */
