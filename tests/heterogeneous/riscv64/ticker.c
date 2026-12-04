@@ -1,9 +1,9 @@
 /*
  * Ticker for riscv64 cpu of heterogeneous machine
  *
- * Prints a message on shared UART every second, forever. It doesn't
+ * Prints a message on its UART every second, forever. It doesn't
  * synchronize with aarch64 cpu, so it can run next to any aarch64 image,
- * e.g. a Linux kernel (its output is interleaved with the kernel one).
+ * e.g. a Linux kernel.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  *
