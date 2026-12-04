@@ -176,6 +176,13 @@ static void hexagon_common_init(MachineState *machine, Rev_t rev,
     HexagonCommonMachineState *hms = HEXAGON_COMMON_MACHINE(machine);
     HexagonDspMachineState *dms = HEXAGON_DSP_MACHINE(machine);
 
+    /*
+     * Enable semihosting when machine is created, not when its class is
+     * initialized: all machine classes are initialized when several targets
+     * are built in, and semihosting would be enabled for all machines.
+     */
+    qemu_semihosting_enable();
+
     memset(&hexagon_binfo, 0, sizeof(hexagon_binfo));
     if (machine->kernel_filename) {
         hexagon_binfo.ram_size = machine->ram_size;
@@ -229,7 +236,6 @@ static void init_mc(MachineClass *mc)
     mc->no_serial = 1;
     mc->is_default = false;
     mc->max_cpus = 8;
-    qemu_semihosting_enable();
 }
 
 /* ----------------------------------------------------------------- */
