@@ -1,8 +1,8 @@
 /*
  * Bare metal test for riscv64 cpu of heterogeneous machine
  *
- * Waits for aarch64 cpu to print its message, then prints its own on the
- * shared UART. Boot code exits QEMU (semihosting) once main returns.
+ * Waits for aarch64 cpu to print its message, then prints its own on
+ * its UART. Boot code exits QEMU (semihosting) once main returns.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  *
