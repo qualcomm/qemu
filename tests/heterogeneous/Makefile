@@ -57,7 +57,7 @@ check-%: $(OUT)/%-aarch64.elf $(OUT)/%-riscv64.elf
 	timeout 30 $(QEMU) -target aarch64,riscv64 -M heterogeneous \
 		-display none -monitor none -serial file:$(OUT)/$*.out \
 		-semihosting-config enable=on,target=native \
-		-device loader,file=$(OUT)/$*-aarch64.elf,cpu-num=0 \
+		-kernel $(OUT)/$*-aarch64.elf \
 		-device loader,file=$(OUT)/$*-riscv64.elf,cpu-num=1
 	tr -d '\r' < $(OUT)/$*.out | diff -u $(SRC_DIR)$*.expected - && \
 		echo "PASS: $*"
