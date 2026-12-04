@@ -14,6 +14,7 @@
  * memory.
  *
  * Memory map (as seen by each cpu):
+ *   0x00001000 - 0x00001fff: riscv64 only: boot ROM (firmware reset vector)
  *   0x02000000 - 0x02003fff: riscv64 only: ACLINT MSWI
  *   0x02004000 - 0x0200bfff: riscv64 only: ACLINT MTIMER (10 MHz)
  *   0x08000000 - 0x0800ffff: aarch64 only: GICv3 distributor
@@ -42,8 +43,14 @@
  * kernel or an ELF file. A device tree describing what aarch64 cpu sees is
  * generated, so Linux can boot with its UART as console.
  *
- * riscv64 cpu image must be loaded in its address space with:
- *   -device loader,file=<elf>,cpu-num=1
+ * riscv64 cpu runs either:
+ * - a bare metal image, loaded in its address space with:
+ *     -device loader,file=<elf>,cpu-num=1
+ * - an OpenSBI fw_dynamic firmware, given with riscv-firmware machine
+ *   property. It's loaded at start of riscv64 RAM, and started by a reset
+ *   vector in boot ROM, with a device tree describing what riscv64 cpu sees
+ *   (placed in last 2 MiB of its RAM). OpenSBI jumps to RAM base + 2 MiB in
+ *   S-mode.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  *
@@ -52,12 +59,14 @@
 
 #include "qemu/osdep.h"
 #include "qemu/units.h"
+#include "qemu/bswap.h"
 #include "qemu/target-info.h"
 #include "qemu/target-info-qom.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/core/boards.h"
+#include "hw/core/loader.h"
 #include "hw/core/cpu.h"
 #include "hw/cpu/cluster.h"
 #include "hw/char/serial-mm.h"
@@ -73,6 +82,7 @@
 #include "qobject/qlist.h"
 #include "system/address-spaces.h"
 #include "system/device_tree.h"
+#include <libfdt.h>
 #include "system/memory.h"
 #include "system/reset.h"
 #include "system/system.h"
@@ -101,6 +111,15 @@ OBJECT_DECLARE_SIMPLE_TYPE(HeterogeneousMachineState, HETEROGENEOUS_MACHINE)
 #define HETEROGENEOUS_GIC_NUM_SPIS      32
 #define HETEROGENEOUS_GIC_UART_SPI      1
 
+/* riscv64 boot */
+#define HETEROGENEOUS_RISCV_ROM_BASE    0x00001000
+#define HETEROGENEOUS_RISCV_ROM_SIZE    (4 * KiB)
+/* firmware at start of RAM, next stage 2 MiB after (rv64 kernel alignment) */
+#define HETEROGENEOUS_RISCV_FW_ADDR     HETEROGENEOUS_RAM_BASE
+#define HETEROGENEOUS_RISCV_NEXT_ADDR   (HETEROGENEOUS_RAM_BASE + 2 * MiB)
+/* device tree in last 2 MiB of riscv64 RAM */
+#define HETEROGENEOUS_RISCV_FDT_SPACE   (2 * MiB)
+
 /* riscv64 interrupt controllers */
 #define HETEROGENEOUS_RISCV_HARTID      1
 #define HETEROGENEOUS_ACLINT_BASE       0x02000000
@@ -117,6 +136,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(HeterogeneousMachineState, HETEROGENEOUS_MACHINE)
  * They are architectural, but target/riscv/cpu_bits.h can't be included
  * from target agnostic code.
  */
+#define HETEROGENEOUS_RISCV_IRQ_S_SOFT  1
 #define HETEROGENEOUS_RISCV_IRQ_M_SOFT  3
 #define HETEROGENEOUS_RISCV_IRQ_M_TIMER 7
 #define HETEROGENEOUS_RISCV_IRQ_S_EXT   9
@@ -145,6 +165,9 @@ struct HeterogeneousMachineState {
     DeviceState *plic;
     struct arm_boot_info bootinfo;
     int fdt_size;
+
+    MemoryRegion riscv_rom;
+    char *riscv_firmware;
 };
 
 static const char *const heterogeneous_targets[] = { "aarch64", "riscv64" };
@@ -194,7 +217,8 @@ static void heterogeneous_cpu_reset(void *opaque)
 static CPUState *heterogeneous_create_cpu(HeterogeneousMachineState *s,
                                           unsigned cluster_id,
                                           const char *cpu_type,
-                                          const char *reset_prop)
+                                          const char *reset_prop,
+                                          hwaddr reset_addr)
 {
     CPUClusterState *cluster = &s->clusters[cluster_id];
     g_autofree char *cluster_name = g_strdup_printf("cluster%u", cluster_id);
@@ -208,8 +232,7 @@ static CPUState *heterogeneous_create_cpu(HeterogeneousMachineState *s,
     cpu = object_new(cpu_type);
     object_property_add_child(OBJECT(cluster), "cpu", cpu);
     object_unref(cpu);
-    object_property_set_uint(cpu, reset_prop, HETEROGENEOUS_RESET_ADDR,
-                             &error_fatal);
+    object_property_set_uint(cpu, reset_prop, reset_addr, &error_fatal);
     object_property_set_link(cpu, "memory", OBJECT(mem), &error_fatal);
     if (cluster_id == HETEROGENEOUS_CLUSTER_ARM) {
         /* start at EL1, so GIC doesn't need security extensions */
@@ -457,6 +480,197 @@ static void *heterogeneous_get_dtb(const struct arm_boot_info *binfo,
     return MACHINE(s)->fdt;
 }
 
+/*
+ * Device tree for riscv64 cpu, describing what it can see (a subset of riscv
+ * virt machine). It's used by OpenSBI and by the next stage (Linux).
+ */
+static void *heterogeneous_create_riscv_fdt(HeterogeneousMachineState *s,
+                                            int *fdt_size)
+{
+    static const char isa_extensions[] =
+        "i\0m\0a\0f\0d\0c\0zicsr\0zifencei";
+    static const char clint_compat[] = "sifive,clint0\0riscv,clint0";
+    static const char plic_compat[] = "sifive,plic-1.0.0\0riscv,plic0";
+    uint64_t ram_size = MACHINE(s)->ram_size / HETEROGENEOUS_NUM_CLUSTERS;
+    g_autofree char *cpu_name = NULL;
+    g_autofree char *intc_name = NULL;
+    g_autofree char *mem_name = NULL;
+    g_autofree char *clint_name = NULL;
+    g_autofree char *plic_name = NULL;
+    g_autofree char *uart_name = NULL;
+    uint32_t intc_phandle, plic_phandle;
+    void *fdt;
+
+    fdt = create_device_tree(fdt_size);
+    if (!fdt) {
+        error_report("create_device_tree() failed");
+        exit(1);
+    }
+
+    qemu_fdt_setprop_string(fdt, "/", "compatible", "riscv-virtio");
+    qemu_fdt_setprop_string(fdt, "/", "model", "QEMU heterogeneous (riscv64)");
+    qemu_fdt_setprop_cell(fdt, "/", "#address-cells", 2);
+    qemu_fdt_setprop_cell(fdt, "/", "#size-cells", 2);
+    qemu_fdt_add_subnode(fdt, "/chosen");
+
+    mem_name = g_strdup_printf("/memory@%x", HETEROGENEOUS_RAM_BASE);
+    qemu_fdt_add_subnode(fdt, mem_name);
+    qemu_fdt_setprop_string(fdt, mem_name, "device_type", "memory");
+    qemu_fdt_setprop_sized_cells(fdt, mem_name, "reg",
+                                 2, HETEROGENEOUS_RAM_BASE, 2, ram_size);
+
+    /* single hart */
+    qemu_fdt_add_subnode(fdt, "/cpus");
+    qemu_fdt_setprop_cell(fdt, "/cpus", "#address-cells", 1);
+    qemu_fdt_setprop_cell(fdt, "/cpus", "#size-cells", 0);
+    qemu_fdt_setprop_cell(fdt, "/cpus", "timebase-frequency",
+                          HETEROGENEOUS_ACLINT_TIMEBASE);
+    cpu_name = g_strdup_printf("/cpus/cpu@%d", HETEROGENEOUS_RISCV_HARTID);
+    qemu_fdt_add_subnode(fdt, cpu_name);
+    qemu_fdt_setprop_string(fdt, cpu_name, "device_type", "cpu");
+    qemu_fdt_setprop_string(fdt, cpu_name, "compatible", "riscv");
+    qemu_fdt_setprop_cell(fdt, cpu_name, "reg", HETEROGENEOUS_RISCV_HARTID);
+    qemu_fdt_setprop_string(fdt, cpu_name, "status", "okay");
+    qemu_fdt_setprop_string(fdt, cpu_name, "riscv,isa",
+                            "rv64imafdc_zicsr_zifencei");
+    qemu_fdt_setprop_string(fdt, cpu_name, "riscv,isa-base", "rv64i");
+    qemu_fdt_setprop(fdt, cpu_name, "riscv,isa-extensions",
+                     isa_extensions, sizeof(isa_extensions));
+    qemu_fdt_setprop_string(fdt, cpu_name, "mmu-type", "riscv,sv39");
+
+    intc_phandle = qemu_fdt_alloc_phandle(fdt);
+    intc_name = g_strdup_printf("%s/interrupt-controller", cpu_name);
+    qemu_fdt_add_subnode(fdt, intc_name);
+    qemu_fdt_setprop_string(fdt, intc_name, "compatible", "riscv,cpu-intc");
+    qemu_fdt_setprop_cell(fdt, intc_name, "#interrupt-cells", 1);
+    qemu_fdt_setprop(fdt, intc_name, "interrupt-controller", NULL, 0);
+    qemu_fdt_setprop_cell(fdt, intc_name, "phandle", intc_phandle);
+
+    /* ACLINT MSWI + MTIMER have the same layout as a SiFive CLINT */
+    clint_name = g_strdup_printf("/clint@%x", HETEROGENEOUS_ACLINT_BASE);
+    qemu_fdt_add_subnode(fdt, clint_name);
+    qemu_fdt_setprop(fdt, clint_name, "compatible",
+                     clint_compat, sizeof(clint_compat));
+    qemu_fdt_setprop_sized_cells(fdt, clint_name, "reg",
+        2, HETEROGENEOUS_ACLINT_BASE,
+        2, RISCV_ACLINT_SWI_SIZE + RISCV_ACLINT_DEFAULT_MTIMER_SIZE);
+    qemu_fdt_setprop_cells(fdt, clint_name, "interrupts-extended",
+                           intc_phandle, HETEROGENEOUS_RISCV_IRQ_M_SOFT,
+                           intc_phandle, HETEROGENEOUS_RISCV_IRQ_M_TIMER);
+
+    /* PLIC: context 0 is M-mode, context 1 is S-mode */
+    plic_phandle = qemu_fdt_alloc_phandle(fdt);
+    plic_name = g_strdup_printf("/plic@%x", HETEROGENEOUS_PLIC_BASE);
+    qemu_fdt_add_subnode(fdt, plic_name);
+    qemu_fdt_setprop(fdt, plic_name, "compatible",
+                     plic_compat, sizeof(plic_compat));
+    qemu_fdt_setprop_sized_cells(fdt, plic_name, "reg",
+                                 2, HETEROGENEOUS_PLIC_BASE,
+                                 2, HETEROGENEOUS_PLIC_SIZE);
+    qemu_fdt_setprop_cell(fdt, plic_name, "#interrupt-cells", 1);
+    qemu_fdt_setprop_cell(fdt, plic_name, "#address-cells", 0);
+    qemu_fdt_setprop(fdt, plic_name, "interrupt-controller", NULL, 0);
+    /* source 0 is reserved */
+    qemu_fdt_setprop_cell(fdt, plic_name, "riscv,ndev",
+                          HETEROGENEOUS_PLIC_NUM_SOURCES - 1);
+    qemu_fdt_setprop_cells(fdt, plic_name, "interrupts-extended",
+                           intc_phandle, HETEROGENEOUS_RISCV_IRQ_M_EXT,
+                           intc_phandle, HETEROGENEOUS_RISCV_IRQ_S_EXT);
+    qemu_fdt_setprop_cell(fdt, plic_name, "phandle", plic_phandle);
+
+    /* UART, used as console */
+    uart_name = g_strdup_printf("/uart@%x", HETEROGENEOUS_UART_BASE);
+    qemu_fdt_add_subnode(fdt, uart_name);
+    qemu_fdt_setprop_string(fdt, uart_name, "compatible", "ns16550a");
+    qemu_fdt_setprop_sized_cells(fdt, uart_name, "reg",
+                                 2, HETEROGENEOUS_UART_BASE,
+                                 2, HETEROGENEOUS_UART_SIZE);
+    qemu_fdt_setprop_cell(fdt, uart_name, "clock-frequency",
+                          HETEROGENEOUS_UART_BAUDBASE * 16);
+    qemu_fdt_setprop_cell(fdt, uart_name, "interrupt-parent", plic_phandle);
+    qemu_fdt_setprop_cell(fdt, uart_name, "interrupts",
+                          HETEROGENEOUS_PLIC_UART_SOURCE);
+    qemu_fdt_setprop_string(fdt, "/chosen", "stdout-path", uart_name);
+
+    return fdt;
+}
+
+/*
+ * Boot riscv64 cpu with an OpenSBI fw_dynamic firmware, like riscv virt
+ * machine does. Everything is loaded in the address space of riscv64 cpu.
+ */
+static void heterogeneous_boot_riscv(HeterogeneousMachineState *s)
+{
+    MachineState *ms = MACHINE(s);
+    AddressSpace *as =
+        cpu_get_address_space(s->cpus[HETEROGENEOUS_CLUSTER_RISCV], 0);
+    uint64_t ram_size = ms->ram_size / HETEROGENEOUS_NUM_CLUSTERS;
+    hwaddr fdt_addr = HETEROGENEOUS_RAM_BASE + ram_size -
+                      HETEROGENEOUS_RISCV_FDT_SPACE;
+    /* fw_dynamic_info64, see include/hw/riscv/boot_opensbi.h */
+    enum {
+        DINFO_MAGIC, DINFO_VERSION, DINFO_NEXT_ADDR, DINFO_NEXT_MODE,
+        DINFO_OPTIONS, DINFO_BOOT_HART, DINFO_NUM,
+    };
+    const uint64_t dinfo[DINFO_NUM] = {
+        [DINFO_MAGIC] = 0x4942534f,
+        [DINFO_VERSION] = 2,
+        [DINFO_NEXT_ADDR] = HETEROGENEOUS_RISCV_NEXT_ADDR,
+        [DINFO_NEXT_MODE] = 1, /* S-mode */
+        [DINFO_OPTIONS] = 0,
+        [DINFO_BOOT_HART] = HETEROGENEOUS_RISCV_HARTID,
+    };
+    /* reset vector, followed by its data, then by fw_dynamic_info */
+    uint32_t reset_vec[10 + 2 * DINFO_NUM];
+    ssize_t size;
+    int fdt_size;
+    void *fdt;
+
+    /* boot ROM, private to riscv64 cpu */
+    memory_region_init_rom(&s->riscv_rom, NULL, "heterogeneous.riscv-rom",
+                           HETEROGENEOUS_RISCV_ROM_SIZE, &error_fatal);
+    memory_region_add_subregion(&s->cpu_mem[HETEROGENEOUS_CLUSTER_RISCV],
+                                HETEROGENEOUS_RISCV_ROM_BASE, &s->riscv_rom);
+
+    /* firmware */
+    size = load_image_targphys_as(s->riscv_firmware,
+                                  HETEROGENEOUS_RISCV_FW_ADDR,
+                                  HETEROGENEOUS_RISCV_NEXT_ADDR -
+                                  HETEROGENEOUS_RISCV_FW_ADDR, as, NULL);
+    if (size < 0) {
+        error_report("could not load riscv64 firmware '%s'",
+                     s->riscv_firmware);
+        exit(1);
+    }
+
+    /* device tree */
+    fdt = heterogeneous_create_riscv_fdt(s, &fdt_size);
+    g_assert(fdt_pack(fdt) == 0);
+    fdt_size = fdt_totalsize(fdt);
+    /* OpenSBI expands device tree in place, keep it in its own space */
+    g_assert(fdt_size < HETEROGENEOUS_RISCV_FDT_SPACE / 2);
+    rom_add_blob_fixed_as("riscv-dtb", fdt, fdt_size, fdt_addr, as);
+    g_free(fdt);
+
+    /*
+     * Reset vector (from hw/riscv/boot.c), entered in M-mode:
+     * a0 = hart ID, a1 = device tree, a2 = fw_dynamic_info
+     */
+    reset_vec[0] = cpu_to_le32(0x00000297);   /* 1: auipc t0, %pcrel_hi(dinfo) */
+    reset_vec[1] = cpu_to_le32(0x02828613);   /*    addi  a2, t0, %pcrel_lo(1b) */
+    reset_vec[2] = cpu_to_le32(0xf1402573);   /*    csrr  a0, mhartid */
+    reset_vec[3] = cpu_to_le32(0x0202b583);   /*    ld    a1, 32(t0) */
+    reset_vec[4] = cpu_to_le32(0x0182b283);   /*    ld    t0, 24(t0) */
+    reset_vec[5] = cpu_to_le32(0x00028067);   /*    jr    t0 */
+    stq_le_p(&reset_vec[6], HETEROGENEOUS_RISCV_FW_ADDR); /* start */
+    stq_le_p(&reset_vec[8], fdt_addr);                     /* fdt address */
+    for (int i = 0; i < DINFO_NUM; i++) {                  /* dinfo */
+        stq_le_p(&reset_vec[10 + 2 * i], dinfo[i]);
+    }
+    rom_add_blob_fixed_as("riscv-reset-vec", reset_vec, sizeof(reset_vec),
+                          HETEROGENEOUS_RISCV_ROM_BASE, as);
+}
+
 static void heterogeneous_init(MachineState *machine)
 {
     HeterogeneousMachineState *s = HETEROGENEOUS_MACHINE(machine);
@@ -496,9 +710,13 @@ static void heterogeneous_init(MachineState *machine)
 
     /* cpus: index 0 is aarch64, index 1 is riscv64 */
     heterogeneous_create_cpu(s, HETEROGENEOUS_CLUSTER_ARM,
-                             HETEROGENEOUS_ARM_CPU_TYPE, "rvbar");
+                             HETEROGENEOUS_ARM_CPU_TYPE, "rvbar",
+                             HETEROGENEOUS_RESET_ADDR);
+    /* with a firmware, riscv64 cpu starts from boot ROM */
     heterogeneous_create_cpu(s, HETEROGENEOUS_CLUSTER_RISCV,
-                             HETEROGENEOUS_RISCV_CPU_TYPE, "resetvec");
+                             HETEROGENEOUS_RISCV_CPU_TYPE, "resetvec",
+                             s->riscv_firmware ? HETEROGENEOUS_RISCV_ROM_BASE
+                                               : HETEROGENEOUS_RESET_ADDR);
     g_assert(s->cpus[HETEROGENEOUS_CLUSTER_RISCV]->cpu_index ==
              HETEROGENEOUS_RISCV_HARTID);
 
@@ -535,6 +753,24 @@ static void heterogeneous_init(MachineState *machine)
     heterogeneous_create_fdt(s);
     arm_load_kernel(ARM_CPU(s->cpus[HETEROGENEOUS_CLUSTER_ARM]), machine,
                     &s->bootinfo);
+
+    if (s->riscv_firmware) {
+        heterogeneous_boot_riscv(s);
+    }
+}
+
+static char *heterogeneous_get_riscv_firmware(Object *obj, Error **errp)
+{
+    return g_strdup(HETEROGENEOUS_MACHINE(obj)->riscv_firmware);
+}
+
+static void heterogeneous_set_riscv_firmware(Object *obj, const char *value,
+                                             Error **errp)
+{
+    HeterogeneousMachineState *s = HETEROGENEOUS_MACHINE(obj);
+
+    g_free(s->riscv_firmware);
+    s->riscv_firmware = g_strdup(value);
 }
 
 static void heterogeneous_machine_class_init(ObjectClass *oc,
@@ -553,6 +789,12 @@ static void heterogeneous_machine_class_init(ObjectClass *oc,
     mc->no_parallel = 1;
     mc->no_floppy = 1;
     mc->no_cdrom = 1;
+
+    object_class_property_add_str(oc, "riscv-firmware",
+                                  heterogeneous_get_riscv_firmware,
+                                  heterogeneous_set_riscv_firmware);
+    object_class_property_set_description(oc, "riscv-firmware",
+        "OpenSBI fw_dynamic firmware for riscv64 cpu");
 }
 
 static bool heterogeneous_machine_is_available(void)
