@@ -4,7 +4,7 @@
  * Checks interrupts are delivered through GICv3 (private to this cpu):
  * - software generated interrupt (SGI 0, sent to self)
  * - generic timer (EL1 physical timer, PPI 30)
- * - shared UART (THR empty interrupt, SPI 1 / INTID 33)
+ * - its UART (THR empty interrupt, SPI 1 / INTID 33)
  * Then signals riscv64 cpu it can run its own test.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -157,7 +157,7 @@ int main(void)
     wait_irq(INTID_TIMER);
     uart_puts("aarch64: timer interrupt received\n");
 
-    /* shared UART, raises an interrupt as soon as THR is empty */
+    /* its UART, raises an interrupt as soon as THR is empty */
     gic_enable_irq(INTID_UART);
     mmio_write8(UART_BASE + UART_IER, UART_IER_THRI);
     wait_irq(INTID_UART);
