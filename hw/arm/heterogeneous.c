@@ -50,7 +50,8 @@
  *   property. It's loaded at start of riscv64 RAM, and started by a reset
  *   vector in boot ROM, with a device tree describing what riscv64 cpu sees
  *   (placed in last 2 MiB of its RAM). OpenSBI jumps to RAM base + 2 MiB in
- *   S-mode.
+ *   S-mode, where Linux kernel given with riscv-kernel property (Image,
+ *   gzipped or not) is loaded. Its command line is set with riscv-append.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  *
@@ -168,6 +169,8 @@ struct HeterogeneousMachineState {
 
     MemoryRegion riscv_rom;
     char *riscv_firmware;
+    char *riscv_kernel;
+    char *riscv_append;
 };
 
 static const char *const heterogeneous_targets[] = { "aarch64", "riscv64" };
@@ -591,6 +594,9 @@ static void *heterogeneous_create_riscv_fdt(HeterogeneousMachineState *s,
     qemu_fdt_setprop_cell(fdt, uart_name, "interrupts",
                           HETEROGENEOUS_PLIC_UART_SOURCE);
     qemu_fdt_setprop_string(fdt, "/chosen", "stdout-path", uart_name);
+    if (s->riscv_append) {
+        qemu_fdt_setprop_string(fdt, "/chosen", "bootargs", s->riscv_append);
+    }
 
     return fdt;
 }
@@ -643,6 +649,28 @@ static void heterogeneous_boot_riscv(HeterogeneousMachineState *s)
         exit(1);
     }
 
+    /* kernel, started by firmware */
+    if (s->riscv_kernel) {
+        uint64_t max_size = fdt_addr - HETEROGENEOUS_RISCV_NEXT_ADDR;
+        uint8_t *buffer;
+
+        size = load_image_gzipped_buffer(s->riscv_kernel, max_size, &buffer);
+        if (size >= 0) {
+            rom_add_blob_fixed_as("riscv-kernel", buffer, size,
+                                  HETEROGENEOUS_RISCV_NEXT_ADDR, as);
+            g_free(buffer);
+        } else {
+            size = load_image_targphys_as(s->riscv_kernel,
+                                          HETEROGENEOUS_RISCV_NEXT_ADDR,
+                                          max_size, as, NULL);
+        }
+        if (size < 0) {
+            error_report("could not load riscv64 kernel '%s'",
+                         s->riscv_kernel);
+            exit(1);
+        }
+    }
+
     /* device tree */
     fdt = heterogeneous_create_riscv_fdt(s, &fdt_size);
     g_assert(fdt_pack(fdt) == 0);
@@ -689,6 +717,12 @@ static void heterogeneous_init(MachineState *machine)
     if (!machine->kernel_filename) {
         error_report("machine %s requires a kernel for aarch64 cpu "
                      "(use -kernel)", MACHINE_GET_CLASS(machine)->name);
+        exit(1);
+    }
+
+    if ((s->riscv_kernel || s->riscv_append) && !s->riscv_firmware) {
+        error_report("machine %s requires riscv-firmware to boot riscv64 "
+                     "kernel", MACHINE_GET_CLASS(machine)->name);
         exit(1);
     }
 
@@ -773,6 +807,34 @@ static void heterogeneous_set_riscv_firmware(Object *obj, const char *value,
     s->riscv_firmware = g_strdup(value);
 }
 
+static char *heterogeneous_get_riscv_kernel(Object *obj, Error **errp)
+{
+    return g_strdup(HETEROGENEOUS_MACHINE(obj)->riscv_kernel);
+}
+
+static void heterogeneous_set_riscv_kernel(Object *obj, const char *value,
+                                           Error **errp)
+{
+    HeterogeneousMachineState *s = HETEROGENEOUS_MACHINE(obj);
+
+    g_free(s->riscv_kernel);
+    s->riscv_kernel = g_strdup(value);
+}
+
+static char *heterogeneous_get_riscv_append(Object *obj, Error **errp)
+{
+    return g_strdup(HETEROGENEOUS_MACHINE(obj)->riscv_append);
+}
+
+static void heterogeneous_set_riscv_append(Object *obj, const char *value,
+                                           Error **errp)
+{
+    HeterogeneousMachineState *s = HETEROGENEOUS_MACHINE(obj);
+
+    g_free(s->riscv_append);
+    s->riscv_append = g_strdup(value);
+}
+
 static void heterogeneous_machine_class_init(ObjectClass *oc,
                                              const void *data)
 {
@@ -795,6 +857,16 @@ static void heterogeneous_machine_class_init(ObjectClass *oc,
                                   heterogeneous_set_riscv_firmware);
     object_class_property_set_description(oc, "riscv-firmware",
         "OpenSBI fw_dynamic firmware for riscv64 cpu");
+    object_class_property_add_str(oc, "riscv-kernel",
+                                  heterogeneous_get_riscv_kernel,
+                                  heterogeneous_set_riscv_kernel);
+    object_class_property_set_description(oc, "riscv-kernel",
+        "Linux kernel for riscv64 cpu, started by riscv-firmware");
+    object_class_property_add_str(oc, "riscv-append",
+                                  heterogeneous_get_riscv_append,
+                                  heterogeneous_set_riscv_append);
+    object_class_property_set_description(oc, "riscv-append",
+        "Linux kernel command line for riscv64 cpu");
 }
 
 static bool heterogeneous_machine_is_available(void)
