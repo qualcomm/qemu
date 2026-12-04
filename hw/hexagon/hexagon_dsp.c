@@ -168,6 +168,15 @@ static void hexagon_dsp_init(Object *obj)
     HexagonDspMachineState *dms = HEXAGON_DSP_MACHINE(obj);
 
     dms->subsystem_base = HEXAGON_DSP_SUBSYSTEM_BASE;
+
+    /*
+     * Enable semihosting when machine is created, not when its class is
+     * initialized: all machine classes are initialized when several targets
+     * are built in, and semihosting would be enabled for all machines.
+     * It must be enabled before machine options are applied, so that
+     * -kernel/-append are used as fallback semihosting arguments.
+     */
+    qemu_semihosting_enable();
 }
 
 static void hexagon_common_init(MachineState *machine, Rev_t rev,
@@ -229,7 +238,6 @@ static void init_mc(MachineClass *mc)
     mc->no_serial = 1;
     mc->is_default = false;
     mc->max_cpus = 8;
-    qemu_semihosting_enable();
 }
 
 /* ----------------------------------------------------------------- */
