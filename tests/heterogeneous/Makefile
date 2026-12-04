@@ -3,12 +3,12 @@
 # Bare metal tests for heterogeneous machine (aarch64 + riscv64 cpus).
 #
 # Each test is made of one program per cpu, both running at the same time.
-# Output of both cpus goes to the shared UART, and is compared with
-# <test>.expected (riscv64 cpu waits for aarch64 one, so output is ordered).
+# Each cpu prints on its own UART, and output is compared with
+# <test>-<arch>.expected.
 #
 # Tests:
 #   hello: print a message from each cpu
-#   irq:   check interrupts (software, timer, shared UART) on each cpu
+#   irq:   check interrupts (software, timer, UART) on each cpu
 #
 # Programs (riscv64 only, not run by check):
 #   ticker: print a message every second, forever. Meant to run next to a
@@ -61,14 +61,19 @@ check: $(addprefix check-,$(TEST_NAMES))
 
 check-%: $(OUT)/%-aarch64.elf $(OUT)/%-riscv64.elf
 	timeout 30 $(QEMU) -target aarch64,riscv64 -M heterogeneous \
-		-display none -monitor none -serial file:$(OUT)/$*.out \
+		-display none -monitor none \
+		-serial file:$(OUT)/$*-aarch64.out \
+		-serial file:$(OUT)/$*-riscv64.out \
 		-semihosting-config enable=on,target=native \
 		-kernel $(OUT)/$*-aarch64.elf \
 		-device loader,file=$(OUT)/$*-riscv64.elf,cpu-num=1
-	tr -d '\r' < $(OUT)/$*.out | diff -u $(SRC_DIR)$*.expected - && \
-		echo "PASS: $*"
+	for arch in $(ARCHS); do \
+		tr -d '\r' < $(OUT)/$*-$$arch.out | \
+			diff -u $(SRC_DIR)$*-$$arch.expected - || exit 1; \
+	done && echo "PASS: $*"
 
 clean:
-	rm -f $(TESTS) $(PROGRAMS) $(addprefix $(OUT)/,$(addsuffix .out,$(TEST_NAMES)))
+	rm -f $(TESTS) $(PROGRAMS) \
+		$(foreach t,$(TEST_NAMES),$(foreach a,$(ARCHS),$(OUT)/$(t)-$(a).out))
 
 .PHONY: all check clean

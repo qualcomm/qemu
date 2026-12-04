@@ -1,7 +1,7 @@
 /*
  * Bare metal test for aarch64 cpu of heterogeneous machine
  *
- * Prints a message on the shared UART, then signals riscv64 cpu it can print
+ * Prints a message on its UART, then signals riscv64 cpu it can print
  * its own.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.

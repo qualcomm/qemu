@@ -5,7 +5,7 @@
  * delivered through ACLINT and PLIC (private to this cpu):
  * - software interrupt (ACLINT MSWI)
  * - machine timer (ACLINT MTIMER)
- * - shared UART (THR empty interrupt, PLIC source 10)
+ * - its UART (THR empty interrupt, PLIC source 10)
  * Boot code exits QEMU (semihosting) once main returns.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -123,7 +123,7 @@ int main(void)
     wait_irq(IRQ_M_TIMER);
     uart_puts("riscv64: timer interrupt received\n");
 
-    /* shared UART, raises an interrupt as soon as THR is empty */
+    /* its UART, raises an interrupt as soon as THR is empty */
     mmio_write32(PLIC_PRIORITY(PLIC_SOURCE_UART), 1);
     mmio_write32(PLIC_ENABLE(PLIC_CTX_M), 1 << PLIC_SOURCE_UART);
     mmio_write32(PLIC_THRESHOLD(PLIC_CTX_M), 0);
