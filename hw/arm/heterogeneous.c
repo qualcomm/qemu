@@ -34,8 +34,10 @@
  * between them. This is mandatory, since the same physical address holds
  * different content for each cpu.
  *
- * Images must be loaded in the address space of their cpu, e.g. with
- *   -device loader,file=<elf>,cpu-num=<0 for aarch64, 1 for riscv64>
+ * aarch64 cpu boots the image given with -kernel (mandatory), either a Linux
+ * kernel or an ELF file. riscv64 cpu image must be loaded in its address
+ * space with:
+ *   -device loader,file=<elf>,cpu-num=1
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  *
@@ -55,6 +57,7 @@
 #include "hw/char/serial-mm.h"
 #include "hw/core/split-irq.h"
 #include "hw/core/sysbus.h"
+#include "hw/arm/boot.h"
 #include "hw/arm/bsa.h"
 #include "hw/intc/arm_gicv3.h"
 #include "hw/intc/riscv_aclint.h"
@@ -131,6 +134,7 @@ struct HeterogeneousMachineState {
     DeviceState *gic;
     DeviceState *plic;
     DeviceState *uart_irq_split;
+    struct arm_boot_info bootinfo;
 };
 
 static const char *const heterogeneous_targets[] = { "aarch64", "riscv64" };
@@ -218,7 +222,10 @@ static CPUState *heterogeneous_create_cpu(HeterogeneousMachineState *s,
      */
     qdev_realize(DEVICE(cluster), NULL, &error_fatal);
     qdev_realize(DEVICE(cpu), NULL, &error_fatal);
-    qemu_register_reset(heterogeneous_cpu_reset, cpu);
+    /* arm cpu is reset by arm_load_kernel() reset handler */
+    if (cluster_id != HETEROGENEOUS_CLUSTER_ARM) {
+        qemu_register_reset(heterogeneous_cpu_reset, cpu);
+    }
 
     s->cpus[cluster_id] = CPU(cpu);
     return CPU(cpu);
@@ -377,6 +384,12 @@ static void heterogeneous_init(MachineState *machine)
         }
     }
 
+    if (!machine->kernel_filename) {
+        error_report("machine %s requires a kernel for aarch64 cpu "
+                     "(use -kernel)", MACHINE_GET_CLASS(machine)->name);
+        exit(1);
+    }
+
     if (machine->ram_size != HETEROGENEOUS_RAM_SIZE) {
         error_report("machine %s requires exactly %" PRIu64 " MiB of RAM",
                      MACHINE_GET_CLASS(machine)->name,
@@ -411,6 +424,13 @@ static void heterogeneous_init(MachineState *machine)
                                             HETEROGENEOUS_PLIC_UART_SOURCE),
                    HETEROGENEOUS_UART_BAUDBASE, serial_hd(0),
                    DEVICE_LITTLE_ENDIAN);
+
+    /* aarch64 cpu boots kernel, loaded in its private RAM */
+    s->bootinfo.ram_size = machine->ram_size / HETEROGENEOUS_NUM_CLUSTERS;
+    s->bootinfo.loader_start = HETEROGENEOUS_RAM_BASE;
+    s->bootinfo.board_id = -1;
+    arm_load_kernel(ARM_CPU(s->cpus[HETEROGENEOUS_CLUSTER_ARM]), machine,
+                    &s->bootinfo);
 }
 
 static void heterogeneous_machine_class_init(ObjectClass *oc,
