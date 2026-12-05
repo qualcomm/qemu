@@ -20,19 +20,22 @@ from mips.test_malta import mips_check_wheezy
 class MaltaMachineConsole(LinuxKernelTest):
 
     ASSET_KERNEL_4K = Asset(
-        ('http://mipsdistros.mips.com/LinuxDistro/nanomips/'
-         'kernels/v4.15.18-432-gb2eb9a8b07a1-20180627102142/'
-         'generic_nano32r6el_page4k.xz'),
+        #('http://mipsdistros.mips.com/LinuxDistro/nanomips/'
+        # 'kernels/v4.15.18-432-gb2eb9a8b07a1-20180627102142/'
+        # 'generic_nano32r6el_page4k.xz'),
+        ('https://github.com/p-b-o/qemu-tests-cache/releases/download/cache/019e034094ac6cf3aa77df5e130fb023ce4dbc804b04bfcc560c6403e1ae6bdb.xz'),
         '019e034094ac6cf3aa77df5e130fb023ce4dbc804b04bfcc560c6403e1ae6bdb')
     ASSET_KERNEL_16K = Asset(
-        ('http://mipsdistros.mips.com/LinuxDistro/nanomips/'
-         'kernels/v4.15.18-432-gb2eb9a8b07a1-20180627102142/'
-         'generic_nano32r6el_page16k_up.xz'),
+        #('http://mipsdistros.mips.com/LinuxDistro/nanomips/'
+        # 'kernels/v4.15.18-432-gb2eb9a8b07a1-20180627102142/'
+        # 'generic_nano32r6el_page16k_up.xz'),
+        ('https://github.com/p-b-o/qemu-tests-cache/releases/download/cache/3a54a10b3108c16a448dca9ea3db378733a27423befc2a45a5bdf990bd85e12c.xz'),
         '3a54a10b3108c16a448dca9ea3db378733a27423befc2a45a5bdf990bd85e12c')
     ASSET_KERNEL_64K = Asset(
-        ('http://mipsdistros.mips.com/LinuxDistro/nanomips/'
-         'kernels/v4.15.18-432-gb2eb9a8b07a1-20180627102142/'
-         'generic_nano32r6el_page64k_dbg.xz'),
+        #('http://mipsdistros.mips.com/LinuxDistro/nanomips/'
+        # 'kernels/v4.15.18-432-gb2eb9a8b07a1-20180627102142/'
+        # 'generic_nano32r6el_page64k_dbg.xz'),
+        ('https://github.com/p-b-o/qemu-tests-cache/releases/download/cache/ce21ff4b07a981ecb8a39db2876616f5a2473eb2ab459c6f67465b9914b0c6b6.xz'),
         'ce21ff4b07a981ecb8a39db2876616f5a2473eb2ab459c6f67465b9914b0c6b6')
 
     def do_test_mips_malta32el_nanomips(self, kernel):
