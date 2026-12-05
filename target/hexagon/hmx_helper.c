@@ -1146,6 +1146,15 @@ static inline float_status hmx_softfloat_status(void)
     float_status status = { };
 
     set_float_rounding_mode(float_round_nearest_even, &status);
+    /*
+     * A NaN operand reaches the arithmetic, and SoftFloat has no default
+     * rule for how it propagates: it aborts.  Propagate NaNs as the host
+     * floating point of the earlier implementation of this path did.
+     */
+    set_float_2nan_prop_rule(float_2nan_prop_x87, &status);
+    set_float_3nan_prop_rule(float_3nan_prop_abc, &status);
+    set_float_infzeronan_rule(float_infzeronan_dnan_never, &status);
+    set_float_default_nan_pattern(0b11000000, &status);
     return status;
 }
 

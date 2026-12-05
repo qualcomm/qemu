@@ -94,6 +94,12 @@ tests += {
   },
   'hmx_fxp.c': {'cflags': [cflags, '-mv81']},
   'hmx_fp.c': {'cflags': [cflags, '-mv81']},
+  # The SoftFloat path of HMX FP: v75 and v79, run again on v75 below.
+  'hmx_fp_softfloat.c': {
+    'cflags': [cflags, '-mv79'],
+    'qemu_args': ['-cpu', 'v79'],
+    'test_name': 'hmx_fp_softfloat-v79',
+  },
   # F8 HMX instructions are v81-only; run on v79 where the rest of HMX
   # exists.
   'hmx_rev_gating.c': {
@@ -175,6 +181,12 @@ tests += {
 }
 
 tests += [
+  {
+    'hmx_fp_softfloat.c': {
+      'qemu_args': ['-cpu', 'v75'],
+      'test_name': 'hmx_fp_softfloat-v75',
+    },
+  },
   {
     'hvx_ext.c': {
       'qemu_args': ['-cpu', 'v79'],
