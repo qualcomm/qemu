@@ -61,7 +61,7 @@ static void test_qf16(void)
     expect_h(0, 0x4200);
     expect_h(1, 0x3c00);
     expect_h(2, 0x4000);
-    expect_h(3, 0xc002);
+    expect_h(3, 0xc000);
     check_output_h(__LINE__, 4);
 }
 

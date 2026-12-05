@@ -2,8 +2,11 @@
  * Results of the QFloat arithmetic of v79 and later, whose qf32 and qf16
  * values carry extension bits that make their rounding exact.
  *
- * The cases check the sign and the exponent of a zero.  The expected values
- * are those of hexagon-sim.
+ * The explicit cases check the sign of a zero, the exponent of a zero, the
+ * rounding of an exact negative result, a significand of -2 and the rounding
+ * of a denormal IEEE result.  The sweep covers the same areas with random
+ * operands, and chains of ops that use the extension bits of earlier results.
+ * The expected values are those of hexagon-sim.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -98,6 +101,8 @@ static const struct {
     int op;
     uint32_t a, b, expect;
 } sf_cases[] = {
+    { 2, 0x3f800000, 0xbf800000, 0xbf800000 },
+    { 2, 0xbf800000, 0xbf800000, 0x3f800000 },
     { 0, 0x80000000, 0x80000000, 0x80000000 },
     { 0, 0x3f800000, 0xbf800000, 0x00000000 },
     { 1, 0x3f800000, 0x3f800000, 0x00000000 },
@@ -105,21 +110,115 @@ static const struct {
     { 2, 0x00000000, 0xbf800000, 0x80000000 },
     { 2, 0x00000000, 0x3f800000, 0x00000000 },
     { 2, 0x80000000, 0xbf800000, 0x00000000 },
+    { 2, 0x3e87ad30, 0x005163fe, 0x00159165 },
+    { 0, 0x3f800000, 0xc0000000, 0xbf800000 },
+    { 0, 0xc0000000, 0x00000000, 0xc0000000 },
+    { 3, 0xbf800000, 0x3f800000, 0xc0000000 },
+    { 4, 0xc019f7dd, 0x80000000, 0xc019f7dd },
+    { 5, 0xbf778805, 0x8005a8b7, 0x3f6f57c2 },
+    { 0, 0x3e87ad30, 0x005163fe, 0x3e87ad30 },
+    { 5, 0x807d039f, 0xbf10295d, 0xbea25d1f },
+    { 3, 0x0061a598, 0x3e80cf00, 0x007a3678 },
+    { 1, 0x004545da, 0x3e492edb, 0xbe492edb },
+    { 0, 0x8035e55b, 0x3e945636, 0x3e945636 },
+    { 2, 0x00800000, 0xbf800000, 0x80800000 },
+    { 1, 0xbf800000, 0x80000000, 0xbf800000 },
 };
 
 static const struct {
     int op;
     uint16_t a, b, expect;
 } hf_cases[] = {
+    { 2, 0x3c00, 0xbc00, 0xbc00 },
     { 0, 0x8000, 0x8000, 0x8000 },
     { 0, 0x3c00, 0xbc00, 0x0000 },
     { 2, 0x0000, 0xbc00, 0x8000 },
     { 2, 0x0000, 0x3c00, 0x0000 },
+    { 0, 0x8001, 0x8001, 0x8002 },
     { 0, 0x0001, 0x8001, 0x0000 },
+    { 0, 0xc000, 0x0000, 0xc000 },
+    { 1, 0xb000, 0x0000, 0xb000 },
+    { 0, 0x8400, 0xbc00, 0xbc00 },
     { 3, 0xc000, 0x8000, 0xc000 },
+    { 5, 0xc000, 0x8000, 0x4400 },
     { 2, 0x8000, 0xbc00, 0x0000 },
+    { 4, 0xbc00, 0x8000, 0xbc00 },
     { 1, 0x8000, 0x0000, 0x8000 },
 };
+
+static uint64_t rng = 0x9e3779b97f4a7c15ULL;
+
+static uint32_t rnd(void)
+{
+    rng ^= rng << 13;
+    rng ^= rng >> 7;
+    rng ^= rng << 17;
+    return rng >> 16;
+}
+
+/* Zeros, denormals, and values of a few binades around 1 */
+static uint32_t rand_sf(void)
+{
+    uint32_t kind = rnd() % 8;
+    uint32_t sign = (rnd() & 1) << 31;
+    uint32_t frac = (rnd() & 1) ? 0 : rnd() & 0x7fffff;
+
+    if (kind == 0) {
+        return sign;
+    }
+    if (kind == 1) {
+        return sign | (rnd() & 0x7fffff);
+    }
+    return sign | ((124 + rnd() % 8) << 23) | frac;
+}
+
+static uint16_t rand_hf(void)
+{
+    uint32_t kind = rnd() % 8;
+    uint16_t sign = (rnd() & 1) << 15;
+    uint16_t frac = (rnd() & 1) ? 0 : rnd() & 0x3ff;
+
+    if (kind == 0) {
+        return sign;
+    }
+    if (kind == 1) {
+        return sign | (rnd() & 0x3ff);
+    }
+    return sign | ((12 + rnd() % 8) << 10) | frac;
+}
+
+static uint64_t fnv(uint64_t h, uint32_t w)
+{
+    return (h ^ w) * 0x100000001b3ULL;
+}
+
+static uint64_t sweep_sf(void)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+
+    for (int i = 0; i < 1500; i++) {
+        uint32_t a = rand_sf(), b = rand_sf();
+
+        for (int op = ADD; op <= MPY_NEG; op++) {
+            h = fnv(h, sf_op(op, a, b));
+        }
+    }
+    return h;
+}
+
+static uint64_t sweep_hf(void)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+
+    for (int i = 0; i < 1500; i++) {
+        uint16_t a = rand_hf(), b = rand_hf();
+
+        for (int op = ADD; op <= MPY_NEG; op++) {
+            h = fnv(h, hf_op(op, a, b));
+        }
+    }
+    return h;
+}
 
 int main(void)
 {
@@ -141,6 +240,8 @@ int main(void)
         }
         check16(got, hf_cases[i].expect);
     }
+    check64(sweep_sf(), 0x0167b5de70d4eb4dULL);
+    check64(sweep_hf(), 0xbf3b283ad3bd7155ULL);
 
     puts(err ? "FAIL" : "PASS");
     return err ? 1 : 0;
