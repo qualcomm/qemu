@@ -1147,6 +1147,13 @@ static inline float_status hmx_softfloat_status(void)
 
     set_float_rounding_mode(float_round_nearest_even, &status);
     /*
+     * With the inexact flag already set, and round to nearest even, SoftFloat
+     * does binary64 arithmetic with the host floating point where that
+     * gives the same result, which is about ten times faster than its own
+     * arithmetic. The flags of this status are not looked at.
+     */
+    float_raise(float_flag_inexact, &status);
+    /*
      * A NaN operand reaches the arithmetic, and SoftFloat has no default
      * rule for how it propagates: it aborts.  Propagate NaNs as the host
      * floating point of the earlier implementation of this path did.
