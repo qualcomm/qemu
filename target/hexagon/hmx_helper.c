@@ -109,6 +109,21 @@ void hmx_init_fp_state(const HmxConfig *hmx_cfg, void *hmx_state)
 static void hmx_flush_acc_clear(CPUHexagonState *env, HmxState *hmx);
 
 /*
+ * Forward declarations: the legacy convert-and-store, HELPER(hmx_cvt_transfer),
+ * is before these in the file.
+ */
+static void hmx_fp_convert_softfloat(CPUHexagonState *env, HmxState *hmx,
+                                     int acc_set, int bias_sel, int maxnorm,
+                                     int is_bf16_out, int fb_dst,
+                                     int fb_limit);
+static void hmx_fp_convert_xfp(CPUHexagonState *env, HmxState *hmx,
+                               int acc_set, int is_f8,
+                               int relu, int bias_sel, int maxnorm,
+                               int fp8_odd_sel, int is_bf16_out,
+                               int fb_dst, int fb_limit, int fp_rnd);
+static inline uint32_t hmx_cvt_combine_feedback(uint16_t hi, uint16_t lo);
+
+/*
  * M8_mxclracc - clear both FXP accumulator sets (primary and secondary).
  */
 void HELPER(hmx_clracc)(CPUHexagonState *env)
@@ -2483,7 +2498,8 @@ void HELPER(hmx_cvt_transfer)(CPUHexagonState *env, uint32_t rs, uint32_t rt,
     uintptr_t ra = GETPC();
 
     g_assert(fmt == HMX_CVT_FMT_UB_SM || fmt == HMX_CVT_FMT_UB_DM ||
-             fmt == HMX_CVT_FMT_UH || fmt == HMX_CVT_FMT_UH2X2);
+             fmt == HMX_CVT_FMT_UH || fmt == HMX_CVT_FMT_UH2X2 ||
+             fmt == HMX_CVT_FMT_HF);
 
     hmx_flush_cvt_fxp(hmx);
     hmx_flush_acc_clear(env, hmx);
@@ -2491,6 +2507,51 @@ void HELPER(hmx_cvt_transfer)(CPUHexagonState *env, uint32_t rs, uint32_t rt,
     /* Legacy: always use bias set 0, no control bits from Rs. */
     uint32_t bias_set = 0;
     uint32_t store_base = rs & 0xFFFFF800;
+
+    if (fmt == HMX_CVT_FMT_HF) {
+        /*
+         * FP16: always convert every column of every spatial position, and
+         * store the results in the SM crouton layout, whatever the
+         * direction. The convert leaves its results where the new-style
+         * convert has them, as the 20 bit value that hmx_fp_split_to_fxp()
+         * splits: the FP16 value is that value without its low 4 bits.
+         */
+        if (hmx_cfg->hmx_fp_uses_xfp) {
+            hmx_fp_convert_xfp(env, hmx, hmx->current_acc_set,
+                               /* is_f8 */ 0, relu, bias_set, /* maxnorm */ 0,
+                               /* fp8_odd_sel */ 0, /* is_bf16_out */ 0,
+                               /* fb_dst */ 0, /* fb_limit */ 0,
+                               /* fp_rnd */ 0);
+        } else {
+            hmx_fp_convert_softfloat(env, hmx, hmx->current_acc_set,
+                                     bias_set, /* maxnorm */ 0,
+                                     /* is_bf16_out */ 0, /* fb_dst */ 0,
+                                     /* fb_limit */ 0);
+        }
+
+        for (int s = 0; s < HMX_SPATIAL_DIM_FP; s++) {
+            for (int o = 0; o < (int)hmx_cfg->mx_fp_cols; o++) {
+                uint32_t result20 = hmx_cvt_combine_feedback(
+                    hmx->cvt_future_fxp.data[s * 2 + 1][o],
+                    hmx->cvt_future_fxp.data[s * 2][o]);
+
+                cpu_stw_le_data_ra(env,
+                                   store_base + hmx_act_offset_sm(s * 2, o),
+                                   result20 >> 4, ra);
+            }
+        }
+        if (!retain) {
+            HmxAccFp *acc_fp = &hmx->acc[hmx->current_acc_set & 1].fp_primary;
+
+            if (hmx_cfg->hmx_fp_uses_xfp) {
+                hmx_fp_acc_zero(hmx_cfg, acc_fp);
+            } else {
+                memset(acc_fp, 0, sizeof(*acc_fp));
+            }
+            hmx->current_acc_set ^= 1;
+        }
+        return;
+    }
 
     HmxAccFxp *acc = &hmx->acc[hmx->current_acc_set].fxp_primary;
     HmxCvtStateFxp *cvt = &hmx->cvt_fxp[0];

@@ -396,6 +396,35 @@
                                       1, 1)))
 
 /*
+ * M8_mxcvt{l,r}_sat[_pos]_hf[_r] - legacy convert-and-store, FP16.
+ * HELPER(hmx_cvt_transfer)'s HF branch converts and stores in one go.
+ */
+#define fGEN_TCG_M8_mxcvtl_sat_hf(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_LEFT, HMX_CVT_FMT_HF, 0, 0)))
+#define fGEN_TCG_M8_mxcvtl_sat_pos_hf(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_LEFT, HMX_CVT_FMT_HF, 1, 0)))
+#define fGEN_TCG_M8_mxcvtl_sat_hf_r(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_LEFT, HMX_CVT_FMT_HF, 0, 1)))
+#define fGEN_TCG_M8_mxcvtl_sat_pos_hf_r(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_LEFT, HMX_CVT_FMT_HF, 1, 1)))
+#define fGEN_TCG_M8_mxcvtr_sat_hf(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_RIGHT, HMX_CVT_FMT_HF, 0, 0)))
+#define fGEN_TCG_M8_mxcvtr_sat_pos_hf(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_RIGHT, HMX_CVT_FMT_HF, 1, 0)))
+#define fGEN_TCG_M8_mxcvtr_sat_hf_r(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_RIGHT, HMX_CVT_FMT_HF, 0, 1)))
+#define fGEN_TCG_M8_mxcvtr_sat_pos_hf_r(SHORTCODE) \
+    gen_helper_hmx_cvt_transfer(tcg_env, RsV, RtV, \
+        tcg_constant_i32(HMX_PACK_CVT(HMX_CVT_RIGHT, HMX_CVT_FMT_HF, 1, 1)))
+
+/*
  * M8_cvt_rs_{ub,ub_sc0,ub_sc1} - trigger the deferred FXP convert.
  * Writes the (always-zero) return value directly into RsV, matching
  * the reference: this instruction's only register operand is Rs32

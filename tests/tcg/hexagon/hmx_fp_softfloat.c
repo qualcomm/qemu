@@ -151,6 +151,75 @@ static void test_inf(void)
     check_all(FP16_MAX);
 }
 
+/*
+ * The legacy instructions that convert the accumulator and store the result
+ * at once, as "cvt.hf=acc" followed by "mxmem(Rs,Rt)=cvt" do: they stored
+ * nothing.
+ */
+#define LEGACY_STORE(ENC) \
+    asm volatile("r6 = %0\n" \
+                 "r7 = #0\n" \
+                 ".word " #ENC "\n" \
+                 : : "r"(out) : "r6", "r7", "memory")
+
+static void store_after(void)
+{
+    LEGACY_STORE(0xa6e6e704);   /* mxmem(r6,r7):after.hf=acc */
+}
+
+static void store_before(void)
+{
+    LEGACY_STORE(0xa6e6e700);   /* mxmem(r6,r7):before.hf=acc */
+}
+
+static void store_after_retain(void)
+{
+    LEGACY_STORE(0xa6e6e70c);   /* mxmem(r6,r7):after:retain.hf=acc */
+}
+
+static void test_legacy_store(void (*store)(void))
+{
+    fill(FP16_ONE, FP16_ONE, FP16_ONE);
+    matmul();
+    store();
+    check_all(FP16_SUM);
+}
+
+static void test_legacy_store_clears(void)
+{
+    fill(FP16_ONE, FP16_ONE, FP16_ONE);
+    matmul();
+    store_after();
+    check_all(FP16_SUM);
+
+    /* The accumulator was cleared by the first store */
+    memset(out, 0xff, sizeof(out));
+    store_after();
+    check_all(0);
+}
+
+static void test_legacy_store_retain(void)
+{
+    fill(FP16_ONE, FP16_ONE, FP16_ONE);
+    matmul();
+    store_after_retain();
+    check_all(FP16_SUM);
+
+    /* The accumulator is still there */
+    memset(out, 0xff, sizeof(out));
+    store_after();
+    check_all(FP16_SUM);
+}
+
+static void test_legacy_store_nan(void)
+{
+    fill(FP16_ONE, FP16_ONE, FP16_ONE);
+    act[0] = FP16_QNAN;
+    matmul();
+    store_after();
+    check_first_position(FP16_NMAX);
+}
+
 int main(void)
 {
     test_sum_of_ones();
@@ -159,6 +228,11 @@ int main(void)
     test_inf_times_zero();
     test_inf_minus_inf();
     test_inf();
+    test_legacy_store(store_after);
+    test_legacy_store(store_before);
+    test_legacy_store_clears();
+    test_legacy_store_retain();
+    test_legacy_store_nan();
     puts(err ? "FAIL" : "PASS");
     return err ? 1 : 0;
 }
