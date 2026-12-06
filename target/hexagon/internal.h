@@ -49,6 +49,16 @@ void G_NORETURN do_raise_exception(CPUHexagonState *env,
         uint32_t PC,
         uintptr_t retaddr);
 
+#ifndef CONFIG_USER_ONLY
+/*
+ * Raise the DMA error exception (cause 0x28), with the descriptor the DMA
+ * stopped at as the faulting address.
+ */
+int hexagon_dma_mmu_idx(CPUHexagonState *env);
+void G_NORETURN hexagon_dma_raise_error(CPUHexagonState *env, uint32_t va,
+                                        uintptr_t retaddr);
+#endif
+
 #define hexagon_cpu_mmu_enabled(env) ({ \
     HexagonCPU *cpu = env_archcpu(env); \
     cpu->globalregs ? \

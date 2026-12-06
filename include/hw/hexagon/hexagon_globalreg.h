@@ -35,6 +35,8 @@ enum {
 };
 
 #define HEX_DM2_WRITE_CLEAR_MASK   BIT(2)
+/* DM2 resets to "priority: inherit" (DM2[6:5] = 2). */
+#define HEX_DM2_RESET_VALUE        0x40
 #define HEX_DM4_ERROR_VALID        BIT(0)
 #define HEX_DM4_ERROR_HTID_SHIFT   4
 #define HEX_DM4_ERROR_SYNDROME_SHIFT 8

@@ -926,6 +926,31 @@ static bool hexagon_tlb_fill(CPUState *cs, vaddr address, int size,
     do_raise_exception(env, cs->exception_index, env->gpr[HEX_REG_PC], retaddr);
 }
 
+int hexagon_dma_mmu_idx(CPUHexagonState *env)
+{
+    HexagonCPU *cpu = env_archcpu(env);
+
+    /* The DMA accesses memory as the user; with the MMU off, as nothing. */
+    if (cpu->globalregs &&
+        GET_SYSCFG_FIELD(SYSCFG_MMUEN,
+            hexagon_globalreg_read_syscfg_unlocked(cpu->globalregs))) {
+        return MMU_USER_IDX;
+    }
+    return MMU_KERNEL_IDX;
+}
+
+void G_NORETURN hexagon_dma_raise_error(CPUHexagonState *env, uint32_t va,
+                                        uintptr_t retaddr)
+{
+    CPUState *cs = env_cpu(env);
+
+    set_badva_regs(env, va, 0, MMU_DATA_LOAD);
+    cs->exception_index = HEX_EVENT_PRECISE;
+    env->cause_code = HEX_CAUSE_DMA_ERROR;
+    do_raise_exception(env, cs->exception_index, env->gpr[HEX_REG_PC],
+                       retaddr);
+}
+
 #include "hw/core/sysemu-cpu-ops.h"
 
 static const struct SysemuCPUOps hexagon_sysemu_ops = {

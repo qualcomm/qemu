@@ -9,24 +9,28 @@
  * This models the "User DMA" chapter of the Hexagon system-level
  * specification: the 16-byte linear and 32-byte Type 0 2D box-copy
  * descriptors, the version-2 Type 3 L2Fetch, Type 4 gather and Type 8
- * destination constant-fill descriptors, and the version-4 Type 9 wide 2D
- * descriptor, plus the dmstart/dmlink/dmpoll/dmwait/dmpause/dmresume
+ * destination constant-fill descriptors, the version-4 Type 9 wide 2D
+ * descriptor, the version-6 Type 14 peripheral command and the version-8
+ * 39-bit address types 2, 5, 10 and 15 (whose extended address bytes must be
+ * zero here), plus the dmstart/dmlink/dmpoll/dmwait/dmpause/dmresume
  * instructions.  Monitor-mode config-space access implements DM2, DM4, DM5
  * and DM8-DM12.  The monitor-mode synchronization commands are no-ops.
  *
  * The engine is synchronous: a chain runs to completion inside the
- * instruction that starts it, so dmpoll/dmwait never observe a running
- * engine.  To keep a malformed chain from wedging QEMU, one chain is limited
- * to DMA_MAX_CHAIN_DESCRIPTORS descriptors and DMA_MAX_CHAIN_WORK units of
- * work (one per byte or row); larger chains end in the error state.
+ * instruction that starts it.  To keep a malformed chain from wedging QEMU,
+ * one chain is limited to DMA_MAX_CHAIN_DESCRIPTORS descriptors and
+ * DMA_MAX_CHAIN_WORK units of work (one per byte or row); larger chains end
+ * in the error state.
  *
- * Guest memory faults raised while accessing a descriptor or its payload are
- * delivered to the guest as ordinary exceptions.  They are not captured in
- * DM4/DM5, which only record the errors the engine itself detects.  In
- * linux-user mode such a fault is terminal and leaves DM0 in the error state.
- * In system mode it is a TLB miss or permission fault that the guest handles
- * and returns from, and the instruction that started the engine is replayed.
- * The DMA simply waits for the fault to be fixed, so DM0 is left as it was.
+ * The DMA accesses memory as the user, whatever the privilege of the thread
+ * that started it.  In system mode a page that the DMA cannot access (a TLB
+ * miss or a permission fault) does not fault the starting instruction: the
+ * engine stays in the run state, stalled at the descriptor that could not be
+ * completed, and the fault is raised by the next dmpoll or dmwait.  Once the
+ * guest has fixed the page and returns, the replayed dmpoll/dmwait carries
+ * on with that descriptor.  Faults are not captured in DM4/DM5, which only
+ * record the errors the engine itself detects.  In linux-user mode a fault is
+ * terminal and leaves DM0 in the error state.
  */
 
 #include "qemu/osdep.h"
@@ -34,8 +38,10 @@
 #include "dma.h"
 #include "accel/tcg/cpu-ldst.h"
 #include "accel/tcg/probe.h"
+#include "exec/tlb-flags.h"
 #include "qemu/log.h"
 #include "trace.h"
+#include "internal.h"
 #ifndef CONFIG_USER_ONLY
 #include "hw/hexagon/hexagon_globalreg.h"
 #endif
@@ -47,9 +53,18 @@ enum {
     DMA_SYNDROME_UNSUPPORTED = 3,
     DMA_SYNDROME_CHAIN_LIMIT = 4,
     DMA_SYNDROME_MEMORY_ACCESS = 5,
+    DMA_SYNDROME_ROI = 6,
 };
 
-#define DMA_MAX_CHAIN_DESCRIPTORS   1024
+/* DM2 fields the engine consults. */
+#define DM2_INDEX                   2
+#define DM2_DLBC_ENABLE             (1u << 7)
+#define DM2_ERROR_EXCEPTION         (1u << 9)
+
+/* The DMA is a user-mode agent: DM0 returns the pointer in bits 31:4. */
+#define DM0_POINTER_MASK            0xfffffff0u
+
+#define DMA_MAX_CHAIN_DESCRIPTORS   65536
 #define DMA_MAX_CHAIN_WORK          (UINT64_C(64) << 20)
 
 /*
@@ -103,11 +118,26 @@ enum {
 #define DESC_TYPE_FILL_SHIFT        8
 enum {
     DESC_TYPE_2D = 0,
+    DESC_TYPE_2D_EXT = 2,
     DESC_TYPE_L2FETCH = 3,
     DESC_TYPE_GATHER = 4,
+    DESC_TYPE_GATHER_EXT = 5,
     DESC_TYPE_CONSTANT_FILL = 8,
     DESC_TYPE_WIDE_2D = 9,
+    DESC_TYPE_WIDE_2D_EXT = 10,
+    DESC_TYPE_PERIPHERAL = 14,
+    DESC_TYPE_PERIPHERAL_EXT = 15,
 };
+
+/*
+ * The extended (39-bit) types name bits 38:32 of the source and destination
+ * address in bytes 1 and 2 of the type word; bit 7 of each is reserved.  A
+ * 32-bit guest cannot address anything beyond bit 31, so they must be zero.
+ */
+#define DESC_EXT_ADDR_MASK          0x00ffff00
+#define DESC_CMD_MASK               0x000000ff
+#define PERIPHERAL_CMD_CLEAN        0
+#define PERIPHERAL_CMD_INVALIDATE   1
 
 /* ROI word (offset DESC_OFF_ROI), type1 only */
 #define DESC_ROIWIDTH_MASK          0x0000FFFF
@@ -128,6 +158,7 @@ enum {
 
 /* Constraints of the Type 4 (gather) descriptor. */
 #define GATHER_LIST_ENTRY_SIZE      sizeof(uint32_t)
+#define GATHER_EXT_LIST_ENTRY_SIZE  sizeof(uint64_t)
 #define GATHER_DST_ALIGNMENT        128
 #define GATHER_SRC_ALIGNMENT        32
 
@@ -135,6 +166,11 @@ typedef struct HexagonDMAMemory {
     CPUHexagonState *env;
     int mmu_idx;
     uintptr_t ra;
+    /*
+     * Do not raise guest faults: report an access that would fault by
+     * returning false, so that the engine can stall instead.
+     */
+    bool defer;
 } HexagonDMAMemory;
 
 typedef enum DMAKind {
@@ -142,6 +178,7 @@ typedef enum DMAKind {
     DMA_FILL,
     DMA_GATHER,
     DMA_L2FETCH,
+    DMA_NOP,
 } DMAKind;
 
 /* A decoded 2D transfer: height rows of width bytes. */
@@ -153,6 +190,7 @@ typedef struct DMATransfer {
     uint32_t height;
     uint32_t srcstride;
     uint32_t dststride;
+    uint32_t list_entry_size;
     uint8_t fill_value;
 } DMATransfer;
 
@@ -161,6 +199,19 @@ void hexagon_dma_reset(HexagonDMAState *dma)
     dma->status = DM0_STATUS_IDLE;
     dma->syndrome = 0;
     dma->desc_ptr = 0;
+    dma->error_reported = false;
+}
+
+/*
+ * DM0: the state in bits 1:0 and, while the engine is not idle, the virtual
+ * address of the descriptor it is on or stopped at in bits 31:4.
+ */
+static uint32_t dma_dm0(const HexagonDMAState *dma)
+{
+    if (dma->status == DM0_STATUS_IDLE) {
+        return 0;
+    }
+    return (dma->desc_ptr & DM0_POINTER_MASK) | dma->status;
 }
 
 uint32_t hexagon_dma_htid(HexagonCPU *cpu)
@@ -182,7 +233,9 @@ uint32_t hexagon_dma_model_version(HexagonCPU *cpu)
 {
     HexagonVersion cpu_version = cpu->cfg.hex_def->hex_version;
 
-    if (cpu_version >= HEX_VER_V81) {
+    if (cpu_version >= HEX_VER_V85) {
+        return 12;
+    } else if (cpu_version >= HEX_VER_V81) {
         return 8;
     } else if (cpu_version >= HEX_VER_V79) {
         return 6;
@@ -213,17 +266,39 @@ static uint32_t dma_page_left(target_ulong addr)
     return (1u << TARGET_PAGE_BITS) - (addr & ((1u << TARGET_PAGE_BITS) - 1));
 }
 
-/* Copy length bytes from src to dst, a page at a time. */
-static void dma_copy(const HexagonDMAMemory *mem, target_ulong dst,
+/*
+ * Would the access fault?  Always false unless the memory is in deferring
+ * mode, where nothing is raised.
+ */
+static bool dma_would_fault(const HexagonDMAMemory *mem, target_ulong addr,
+                            uint32_t length, MMUAccessType access_type)
+{
+    void *host;
+
+    return mem->defer &&
+           (probe_access_flags(mem->env, addr, length, access_type,
+                               mem->mmu_idx, true, &host, mem->ra) &
+            TLB_INVALID_MASK);
+}
+
+/*
+ * Copy length bytes from src to dst, a page at a time.  Returns false, with
+ * the copy unfinished, if the memory is deferring and an access would fault.
+ */
+static bool dma_copy(const HexagonDMAMemory *mem, target_ulong dst,
                      target_ulong src, uint32_t length)
 {
     while (length != 0) {
         uint32_t chunk = MIN(length, MIN(dma_page_left(src),
                                          dma_page_left(dst)));
-        void *src_host = probe_read(mem->env, src, chunk, mem->mmu_idx,
-                                    mem->ra);
-        void *dst_host = probe_write(mem->env, dst, chunk, mem->mmu_idx,
-                                     mem->ra);
+        void *src_host, *dst_host;
+
+        if (dma_would_fault(mem, src, chunk, MMU_DATA_LOAD) ||
+            dma_would_fault(mem, dst, chunk, MMU_DATA_STORE)) {
+            return false;
+        }
+        src_host = probe_read(mem->env, src, chunk, mem->mmu_idx, mem->ra);
+        dst_host = probe_write(mem->env, dst, chunk, mem->mmu_idx, mem->ra);
 
         if (src_host && dst_host) {
             memmove(dst_host, src_host, chunk);
@@ -237,15 +312,20 @@ static void dma_copy(const HexagonDMAMemory *mem, target_ulong dst,
         dst += chunk;
         length -= chunk;
     }
+    return true;
 }
 
-static void dma_fill(const HexagonDMAMemory *mem, target_ulong dst,
+static bool dma_fill(const HexagonDMAMemory *mem, target_ulong dst,
                      uint32_t length, uint8_t value)
 {
     while (length != 0) {
         uint32_t chunk = MIN(length, dma_page_left(dst));
-        void *dst_host = probe_write(mem->env, dst, chunk, mem->mmu_idx,
-                                     mem->ra);
+        void *dst_host;
+
+        if (dma_would_fault(mem, dst, chunk, MMU_DATA_STORE)) {
+            return false;
+        }
+        dst_host = probe_write(mem->env, dst, chunk, mem->mmu_idx, mem->ra);
 
         if (dst_host) {
             memset(dst_host, value, chunk);
@@ -257,20 +337,28 @@ static void dma_fill(const HexagonDMAMemory *mem, target_ulong dst,
         dst += chunk;
         length -= chunk;
     }
+    return true;
 }
 
-/* Raise the guest fault, if any, for accessing [addr, addr + length). */
-static void dma_probe_range(const HexagonDMAMemory *mem, target_ulong addr,
+/*
+ * Raise the guest fault, if any, for accessing [addr, addr + length).  In
+ * deferring mode return false for a fault instead.
+ */
+static bool dma_probe_range(const HexagonDMAMemory *mem, target_ulong addr,
                             uint32_t length, MMUAccessType access_type)
 {
     while (length != 0) {
         uint32_t chunk = MIN(length, dma_page_left(addr));
 
+        if (dma_would_fault(mem, addr, chunk, access_type)) {
+            return false;
+        }
         probe_access(mem->env, addr, chunk, access_type, mem->mmu_idx,
                      mem->ra);
         addr += chunk;
         length -= chunk;
     }
+    return true;
 }
 
 /* Does [addr, addr + length) wrap around the end of the address space? */
@@ -318,6 +406,7 @@ static void dma_set_error(HexagonCPU *cpu, target_ulong desc_va,
     dma->status = DM0_STATUS_ERROR;
     dma->syndrome = syndrome;
     dma->desc_ptr = desc_va;
+    dma->error_reported = false;
 #ifndef CONFIG_USER_ONLY
     if (cpu->globalregs) {
         hexagon_dma_capture_error(cpu->globalregs, htid, syndrome, desc_va);
@@ -332,7 +421,27 @@ static uint32_t dma_stride16(uint32_t field, bool zero_is_max)
     return (field == 0 && zero_is_max) ? UINT16_MAX + 1 : field;
 }
 
-/* Type 0 2D box copy: a roiheight x roiwidth block. */
+/* The extended address bytes of a 39-bit type must name bits 38:32 as 0. */
+static bool dma_ext_addr_zero(const HexagonDMAMemory *mem, target_ulong desc_va)
+{
+    return (dma_ldl(mem, desc_va + DESC_OFF_TYPE) & DESC_EXT_ADDR_MASK) == 0;
+}
+
+/*
+ * A rectangle must fit the strides it is laid out with: a row wider than the
+ * stride is an error in the region of interest.
+ */
+static uint32_t dma_check_roi(const DMATransfer *xfer, bool check_src,
+                              bool check_dst)
+{
+    if ((check_src && xfer->width > xfer->srcstride) ||
+        (check_dst && xfer->width > xfer->dststride)) {
+        return DMA_SYNDROME_ROI;
+    }
+    return 0;
+}
+
+/* Type 0 and Type 2 2D box copy: a roiheight x roiwidth block. */
 static uint32_t dma_decode_2d(HexagonCPU *cpu, const HexagonDMAMemory *mem,
                               target_ulong desc_va, DMATransfer *xfer)
 {
@@ -347,7 +456,7 @@ static uint32_t dma_decode_2d(HexagonCPU *cpu, const HexagonDMAMemory *mem,
     xfer->srcstride = dma_stride16(stride & DESC_SRCSTRIDE_MASK, v2);
     xfer->dststride = dma_stride16((stride & DESC_DSTSTRIDE_MASK) >>
                                    DESC_DSTSTRIDE_SHIFT, v2);
-    return 0;
+    return dma_check_roi(xfer, true, true);
 }
 
 /* Type 8: fill the destination box with a constant byte. */
@@ -368,17 +477,19 @@ static uint32_t dma_decode_fill(HexagonCPU *cpu, const HexagonDMAMemory *mem,
                                    DESC_DSTSTRIDE_SHIFT, true);
     xfer->fill_value = dma_ldl(mem, desc_va + DESC_OFF_TYPE) >>
                        DESC_TYPE_FILL_SHIFT;
-    return 0;
+    return dma_check_roi(xfer, false, true);
 }
 
-/* Type 4: copy rows named by a list of source addresses. */
+/* Type 4 and Type 5: copy rows named by a list of source addresses. */
 static uint32_t dma_decode_gather(HexagonCPU *cpu, const HexagonDMAMemory *mem,
-                                  target_ulong desc_va, DMATransfer *xfer)
+                                  target_ulong desc_va, uint32_t entry_size,
+                                  DMATransfer *xfer)
 {
     uint32_t roi = dma_ldl(mem, desc_va + DESC_OFF_ROI);
     uint32_t stride = dma_ldl(mem, desc_va + DESC_OFF_STRIDE);
 
     xfer->kind = DMA_GATHER;
+    xfer->list_entry_size = entry_size;
     xfer->src = dma_ldl(mem, desc_va + DESC_OFF_SRC);
     xfer->dst = dma_ldl(mem, desc_va + DESC_OFF_DST);
     xfer->width = roi & DESC_ROIWIDTH_MASK;
@@ -387,9 +498,9 @@ static uint32_t dma_decode_gather(HexagonCPU *cpu, const HexagonDMAMemory *mem,
     xfer->dststride = (stride & DESC_DSTSTRIDE_MASK) >> DESC_DSTSTRIDE_SHIFT;
 
     if (hexagon_dma_version(cpu) < 2 ||
-        xfer->src % GATHER_LIST_ENTRY_SIZE != 0 ||
+        xfer->src % entry_size != 0 ||
         xfer->dst % GATHER_DST_ALIGNMENT != 0 ||
-        xfer->srcstride != GATHER_LIST_ENTRY_SIZE ||
+        xfer->srcstride != entry_size ||
         xfer->dststride != GATHER_DST_ALIGNMENT ||
         (xfer->width != 32 && xfer->width != 64 && xfer->width != 96 &&
          xfer->width != 128)) {
@@ -416,10 +527,10 @@ static uint32_t dma_decode_l2fetch(HexagonCPU *cpu, const HexagonDMAMemory *mem,
     xfer->width = roi & DESC_ROIWIDTH_MASK;
     xfer->height = (roi & DESC_ROIHEIGHT_MASK) >> DESC_ROIHEIGHT_SHIFT;
     xfer->srcstride = dma_stride16(stride & DESC_SRCSTRIDE_MASK, true);
-    return 0;
+    return dma_check_roi(xfer, true, false);
 }
 
-/* Type 9: 2D copy with 24-bit width, 16-bit height and 24-bit strides. */
+/* Type 9 and Type 10: 2D copy with 24-bit width and strides, 16-bit height. */
 static uint32_t dma_decode_wide_2d(HexagonCPU *cpu, const HexagonDMAMemory *mem,
                                    target_ulong desc_va, uint32_t ctrl,
                                    DMATransfer *xfer)
@@ -444,6 +555,23 @@ static uint32_t dma_decode_wide_2d(HexagonCPU *cpu, const HexagonDMAMemory *mem,
     if (xfer->dststride == 0) {
         xfer->dststride = 1 << 24;
     }
+    return dma_check_roi(xfer, true, true);
+}
+
+/*
+ * Type 14 and Type 15: a command for the cache engine.  There is no cache
+ * engine to clean or invalidate here, so the two cache commands complete
+ * without effect.
+ */
+static uint32_t dma_decode_peripheral(uint32_t ctrl, DMATransfer *xfer)
+{
+    uint32_t command = ctrl & DESC_CMD_MASK;
+
+    if (command != PERIPHERAL_CMD_CLEAN &&
+        command != PERIPHERAL_CMD_INVALIDATE) {
+        return DMA_SYNDROME_UNSUPPORTED;
+    }
+    xfer->kind = DMA_NOP;
     return 0;
 }
 
@@ -456,11 +584,11 @@ static uint32_t dma_decode_type1(HexagonCPU *cpu, const HexagonDMAMemory *mem,
                                  DMATransfer *xfer)
 {
     uint32_t desc_type;
+    uint32_t version = hexagon_dma_version(cpu);
 
     if (desc_va % DESC_TYPE1_SIZE != 0) {
         return DMA_SYNDROME_INVALID_ALIGNMENT;
     }
-    dma_probe_range(mem, desc_va, DESC_TYPE1_SIZE, MMU_DATA_LOAD);
     if (dma_ldl(mem, desc_va + DESC_OFF_WIDTHOFFSET) != 0) {
         return DMA_SYNDROME_UNSUPPORTED;
     }
@@ -470,14 +598,41 @@ static uint32_t dma_decode_type1(HexagonCPU *cpu, const HexagonDMAMemory *mem,
     switch (desc_type) {
     case DESC_TYPE_2D:
         return dma_decode_2d(cpu, mem, desc_va, xfer);
+    case DESC_TYPE_2D_EXT:
+        if (version < 8 || !dma_ext_addr_zero(mem, desc_va)) {
+            return DMA_SYNDROME_UNSUPPORTED;
+        }
+        return dma_decode_2d(cpu, mem, desc_va, xfer);
     case DESC_TYPE_CONSTANT_FILL:
         return dma_decode_fill(cpu, mem, desc_va, xfer);
     case DESC_TYPE_GATHER:
-        return dma_decode_gather(cpu, mem, desc_va, xfer);
+        return dma_decode_gather(cpu, mem, desc_va, GATHER_LIST_ENTRY_SIZE,
+                                 xfer);
+    case DESC_TYPE_GATHER_EXT:
+        if (version < 8) {
+            return DMA_SYNDROME_UNSUPPORTED;
+        }
+        return dma_decode_gather(cpu, mem, desc_va,
+                                 GATHER_EXT_LIST_ENTRY_SIZE, xfer);
     case DESC_TYPE_L2FETCH:
         return dma_decode_l2fetch(cpu, mem, desc_va, ctrl, xfer);
     case DESC_TYPE_WIDE_2D:
         return dma_decode_wide_2d(cpu, mem, desc_va, ctrl, xfer);
+    case DESC_TYPE_WIDE_2D_EXT:
+        if (version < 8 || !dma_ext_addr_zero(mem, desc_va)) {
+            return DMA_SYNDROME_UNSUPPORTED;
+        }
+        return dma_decode_wide_2d(cpu, mem, desc_va, ctrl, xfer);
+    case DESC_TYPE_PERIPHERAL:
+        if (version < 6) {
+            return DMA_SYNDROME_UNSUPPORTED;
+        }
+        return dma_decode_peripheral(ctrl, xfer);
+    case DESC_TYPE_PERIPHERAL_EXT:
+        if (version < 8) {
+            return DMA_SYNDROME_UNSUPPORTED;
+        }
+        return dma_decode_peripheral(ctrl, xfer);
     default:
         return DMA_SYNDROME_UNSUPPORTED;
     }
@@ -500,95 +655,130 @@ static bool dma_xfer_in_range(const DMATransfer *xfer)
         return dma_span_ok(xfer->dst, xfer->height, xfer->dststride,
                            xfer->width);
     case DMA_GATHER:
-        return dma_span_ok(xfer->src, xfer->height, GATHER_LIST_ENTRY_SIZE,
-                           GATHER_LIST_ENTRY_SIZE) &&
+        return dma_span_ok(xfer->src, xfer->height, xfer->list_entry_size,
+                           xfer->list_entry_size) &&
                dma_span_ok(xfer->dst, xfer->height, xfer->dststride,
                            xfer->width);
     case DMA_L2FETCH:
         return dma_span_ok(xfer->src, xfer->height, xfer->srcstride,
                            xfer->width);
+    case DMA_NOP:
+        return true;
     default:
         g_assert_not_reached();
     }
 }
 
+typedef enum DMAListCheck {
+    DMA_LIST_VALID,
+    DMA_LIST_INVALID,
+    DMA_LIST_FAULT,
+} DMAListCheck;
+
 /*
  * Every gather source row must be 32-byte aligned and stay inside the
- * address space; check before copying.
+ * address space; check before copying.  The entries of the extended list are
+ * 64 bits wide and hold a 39-bit address, whose bits above 31 must be zero.
  */
-static bool dma_gather_list_valid(const HexagonDMAMemory *mem,
-                                  const DMATransfer *xfer)
+static DMAListCheck dma_gather_list_valid(const HexagonDMAMemory *mem,
+                                          const DMATransfer *xfer)
 {
+    if (!dma_probe_range(mem, xfer->src, xfer->height * xfer->list_entry_size,
+                         MMU_DATA_LOAD)) {
+        return DMA_LIST_FAULT;
+    }
     for (uint32_t row = 0; row < xfer->height; row++) {
-        uint32_t entry = dma_ldl(mem, xfer->src +
-                                 row * GATHER_LIST_ENTRY_SIZE);
+        target_ulong entry_va = xfer->src + row * xfer->list_entry_size;
+        uint32_t entry = dma_ldl(mem, entry_va);
 
         if (entry % GATHER_SRC_ALIGNMENT != 0 ||
-            dma_range_wraps(entry, xfer->width)) {
-            return false;
+            dma_range_wraps(entry, xfer->width) ||
+            (xfer->list_entry_size == GATHER_EXT_LIST_ENTRY_SIZE &&
+             dma_ldl(mem, entry_va + sizeof(uint32_t)) != 0)) {
+            return DMA_LIST_INVALID;
         }
     }
-    return true;
+    return DMA_LIST_VALID;
 }
 
-static void dma_execute(const HexagonDMAMemory *mem, const DMATransfer *xfer)
+/* Returns false if a deferring memory would have faulted. */
+static bool dma_execute(const HexagonDMAMemory *mem, const DMATransfer *xfer)
 {
     for (uint32_t row = 0; row < xfer->height; row++) {
         target_ulong srow = xfer->src + (target_ulong)row * xfer->srcstride;
         target_ulong drow = xfer->dst + (target_ulong)row * xfer->dststride;
+        bool ok;
 
         switch (xfer->kind) {
         case DMA_COPY:
-            dma_copy(mem, drow, srow, xfer->width);
+            ok = dma_copy(mem, drow, srow, xfer->width);
             break;
         case DMA_FILL:
-            dma_fill(mem, drow, xfer->width, xfer->fill_value);
+            ok = dma_fill(mem, drow, xfer->width, xfer->fill_value);
             break;
         case DMA_GATHER:
-            srow = dma_ldl(mem, xfer->src + row * GATHER_LIST_ENTRY_SIZE);
-            dma_copy(mem, drow, srow, xfer->width);
+            srow = dma_ldl(mem, xfer->src + row * xfer->list_entry_size);
+            ok = dma_copy(mem, drow, srow, xfer->width);
             break;
         case DMA_L2FETCH:
             /*
              * Cache residency is not observable without an L2 model, but
              * the rows must still be readable.
              */
-            dma_probe_range(mem, srow, xfer->width, MMU_DATA_LOAD);
+            ok = dma_probe_range(mem, srow, xfer->width, MMU_DATA_LOAD);
             break;
+        case DMA_NOP:
+            return true;
         default:
             g_assert_not_reached();
         }
+        if (!ok) {
+            return false;
+        }
     }
+    return true;
 }
 
-void hexagon_dma_run_chain(HexagonCPU *cpu, target_ulong desc_va,
-                           uintptr_t ra)
+/*
+ * The DMA is a user-mode agent: it needs user permissions on every page it
+ * touches, whatever privilege the thread that started it has.  With the MMU
+ * off there are no permissions to check.
+ */
+static int dma_mmu_idx(CPUHexagonState *env)
+{
+#ifdef CONFIG_USER_ONLY
+    return cpu_mmu_index(env_cpu(env), false);
+#else
+    return hexagon_dma_mmu_idx(env);
+#endif
+}
+
+/*
+ * Run the chain from desc_va.  In system mode a page the DMA cannot access
+ * stalls the engine in the run state at the descriptor it was on (when
+ * deferring), or raises the fault (when not).
+ */
+static void dma_run(HexagonCPU *cpu, target_ulong desc_va, uintptr_t ra,
+                    bool defer)
 {
     HexagonDMAState *dma = &cpu->dma;
     CPUHexagonState *env = &cpu->env;
     HexagonDMAMemory mem = {
         .env = env,
-        .mmu_idx = cpu_mmu_index(env_cpu(env), false),
+        .mmu_idx = dma_mmu_idx(env),
         .ra = ra,
+        .defer = defer,
     };
     uint32_t htid = hexagon_dma_htid(cpu);
     uint32_t desc_count = 0;
     uint64_t work = 0;
+#ifdef CONFIG_USER_ONLY
+    /* linux-user has no DM2: a descriptor that asks for DLBC is rejected. */
+    uint32_t dm2 = DM2_DLBC_ENABLE;
+#else
+    uint32_t dm2 = hexagon_dma_cfg_read(cpu, DM2_INDEX);
+#endif
 
-    /* DMStart and DMResume only act on an idle engine. */
-    if (hexagon_dma_version(cpu) == 0) {
-        qemu_log_mask(LOG_GUEST_ERROR,
-                      "hexagon: user DMA is not present on this core\n");
-        return;
-    }
-    if (dma->status != DM0_STATUS_IDLE) {
-        return;
-    }
-    /*
-     * The chain runs to completion inside this call, so there is no point at
-     * which the guest could observe the engine running.  Setting the run
-     * state here would also make a replay after a fault do nothing.
-     */
     while (desc_va != 0) {
         DMATransfer xfer = { };
         uint32_t ctrl, desctype, syndrome;
@@ -607,17 +797,27 @@ void hexagon_dma_run_chain(HexagonCPU *cpu, target_ulong desc_va,
             return;
         }
 
+        /* The engine is at this descriptor, whatever happens next. */
+        dma->status = DM0_STATUS_RUN;
+        dma->desc_ptr = desc_va;
         /* Leave a terminal state behind if probing faults. */
         dma_stage_fault(dma, desc_va);
-        dma_probe_range(&mem, desc_va, DESC_TYPE0_SIZE, MMU_DATA_LOAD);
-        dma_probe_range(&mem, desc_va + DESC_OFF_CTRL, sizeof(ctrl),
-                        MMU_DATA_STORE);
+        /*
+         * The engine reads the descriptor and sets its done bit, so it
+         * needs to read and write the page.  The write is probed at the
+         * descriptor's address so that a refusal reports it.
+         */
+        if (!dma_probe_range(&mem, desc_va, DESC_TYPE0_SIZE, MMU_DATA_LOAD) ||
+            !dma_probe_range(&mem, desc_va, 1, MMU_DATA_STORE)) {
+            return;
+        }
 
-        dma->desc_ptr = desc_va;
         ctrl = dma_ldl(&mem, desc_va + DESC_OFF_CTRL);
         desctype = (ctrl & DESC_DESCTYPE_MASK) >> DESC_DESCTYPE_SHIFT;
 
-        if (ctrl & DESC_UNSUPPORTED_CTRL_MASK) {
+        /* The compression bits are masked off while DLBC is disabled. */
+        if ((ctrl & DESC_UNSUPPORTED_CTRL_MASK) &&
+            (dm2 & DM2_DLBC_ENABLE)) {
             dma_set_error(cpu, desc_va, DMA_SYNDROME_UNSUPPORTED);
             return;
         }
@@ -633,6 +833,12 @@ void hexagon_dma_run_chain(HexagonCPU *cpu, target_ulong desc_va,
         case DESC_DESCTYPE_TYPE1:
             if (dma_range_wraps(desc_va, DESC_TYPE1_SIZE)) {
                 dma_set_error(cpu, desc_va, DMA_SYNDROME_MEMORY_ACCESS);
+                return;
+            }
+            if (desc_va % DESC_TYPE1_SIZE == 0 &&
+                !dma_probe_range(&mem, desc_va + DESC_TYPE0_SIZE,
+                                 DESC_TYPE1_SIZE - DESC_TYPE0_SIZE,
+                                 MMU_DATA_LOAD)) {
                 return;
             }
             syndrome = dma_decode_type1(cpu, &mem, desc_va, ctrl, &xfer);
@@ -656,13 +862,22 @@ void hexagon_dma_run_chain(HexagonCPU *cpu, target_ulong desc_va,
             dma_set_error(cpu, desc_va, DMA_SYNDROME_UNSUPPORTED);
             return;
         }
-        if (xfer.kind == DMA_GATHER && !dma_gather_list_valid(&mem, &xfer)) {
-            dma_set_error(cpu, desc_va, DMA_SYNDROME_UNSUPPORTED);
-            return;
+        if (xfer.kind == DMA_GATHER) {
+            switch (dma_gather_list_valid(&mem, &xfer)) {
+            case DMA_LIST_INVALID:
+                dma_set_error(cpu, desc_va, DMA_SYNDROME_UNSUPPORTED);
+                return;
+            case DMA_LIST_FAULT:
+                return;
+            case DMA_LIST_VALID:
+                break;
+            }
         }
         work += xfer_work;
 
-        dma_execute(&mem, &xfer);
+        if (!dma_execute(&mem, &xfer)) {
+            return;
+        }
 
         /* Mark the descriptor complete before following the chain. */
         dma_stl(&mem, desc_va + DESC_OFF_CTRL, ctrl | DESC_DSTATE_MASK);
@@ -676,14 +891,86 @@ void hexagon_dma_run_chain(HexagonCPU *cpu, target_ulong desc_va,
     trace_hexagon_dma_done(htid, dma->desc_ptr);
 }
 
+void hexagon_dma_run_chain(HexagonCPU *cpu, target_ulong desc_va,
+                           uintptr_t ra)
+{
+    HexagonDMAState *dma = &cpu->dma;
+
+    /* DMStart and DMResume only act on an idle engine. */
+    if (hexagon_dma_version(cpu) == 0) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "hexagon: user DMA is not present on this core\n");
+        return;
+    }
+    if (dma->status != DM0_STATUS_IDLE) {
+        return;
+    }
+    /*
+     * The chain runs to completion inside this call.  A page the DMA cannot
+     * access stalls it in the run state, to be raised by dmpoll or dmwait,
+     * unless there is no way to resume a stalled chain: in linux-user mode
+     * a fault never returns.
+     */
+#ifdef CONFIG_USER_ONLY
+    dma_run(cpu, desc_va, ra, false);
+#else
+    dma_run(cpu, desc_va, ra, true);
+#endif
+}
+
+void hexagon_dma_resume(HexagonCPU *cpu, uint32_t dm0, uintptr_t ra)
+{
+    HexagonDMAState *dma = &cpu->dma;
+
+    /*
+     * The DM0 that DMPause returned from the error state puts the engine
+     * back in the error state, at the same descriptor.
+     */
+    if ((dm0 & DM0_STATUS_ERROR) && hexagon_dma_version(cpu) != 0 &&
+        dma->status == DM0_STATUS_IDLE && (dm0 & DM0_POINTER_MASK) != 0) {
+        dma_set_error(cpu, dm0 & DM0_POINTER_MASK, 0);
+        return;
+    }
+    hexagon_dma_run_chain(cpu, dm0 & DM0_POINTER_MASK, ra);
+}
+
+void hexagon_dma_service(HexagonCPU *cpu, uintptr_t ra)
+{
+    HexagonDMAState *dma = &cpu->dma;
+
+    /* Carry on with a chain that stalled on a page the guest has fixed. */
+    if (dma->status == DM0_STATUS_RUN) {
+        dma_run(cpu, dma->desc_ptr, ra, false);
+    }
+#ifndef CONFIG_USER_ONLY
+    /*
+     * With DM2[9] set an error is raised as the DMA error exception.  From
+     * version 12 on every DMPoll and DMWait that finds the engine in the
+     * error state raises it; before, only the first one does.
+     */
+    if (dma->status == DM0_STATUS_ERROR &&
+        (hexagon_dma_cfg_read(cpu, DM2_INDEX) & DM2_ERROR_EXCEPTION) &&
+        (!dma->error_reported || hexagon_dma_version(cpu) >= 12)) {
+        dma->error_reported = true;
+        hexagon_dma_raise_error(&cpu->env, dma->desc_ptr, ra);
+    }
+#endif
+}
+
+uint32_t hexagon_dma_dm0(HexagonCPU *cpu)
+{
+    return dma_dm0(&cpu->dma);
+}
+
 void hexagon_dma_link(HexagonCPU *cpu, target_ulong tail_va,
                       target_ulong new_va, uintptr_t ra)
 {
     HexagonDMAState *dma = &cpu->dma;
+    HexagonDMAState saved;
     CPUHexagonState *env = &cpu->env;
     HexagonDMAMemory mem = {
         .env = env,
-        .mmu_idx = cpu_mmu_index(env_cpu(env), false),
+        .mmu_idx = dma_mmu_idx(env),
         .ra = ra,
     };
 
@@ -709,27 +996,30 @@ void hexagon_dma_link(HexagonCPU *cpu, target_ulong tail_va,
         return;
     }
 
+    saved = *dma;
     dma_stage_fault(dma, tail_va);
     dma_probe_range(&mem, tail_va + DESC_OFF_NEXT, sizeof(uint32_t),
                     MMU_DATA_STORE);
     dma_stl(&mem, tail_va + DESC_OFF_NEXT, new_va);
-    dma->status = DM0_STATUS_IDLE;
+    /* Linking changes nothing about what the engine is doing. */
+    *dma = saved;
 }
 
 uint32_t hexagon_dma_pause(HexagonCPU *cpu)
 {
     HexagonDMAState *dma = &cpu->dma;
-    uint32_t status = dma->status;
+    uint32_t dm0 = dma_dm0(dma);
 
     dma->status = DM0_STATUS_IDLE;
     dma->desc_ptr = 0;
-    return status;
+    dma->error_reported = false;
+    return dm0;
 }
 
 uint32_t hexagon_dma_cfg_read(HexagonCPU *cpu, uint32_t index)
 {
     if (index == 0) {
-        return cpu->dma.status;
+        return dma_dm0(&cpu->dma);
     }
 #ifndef CONFIG_USER_ONLY
     if (cpu->globalregs) {

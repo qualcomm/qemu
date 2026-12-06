@@ -426,6 +426,7 @@ static void do_hexagon_globalreg_reset(HexagonGlobalRegState *s)
     s->g_pcycle_base = 0;
     s->pcycle_running = false;
     memset(s->dma, 0, sizeof(s->dma));
+    s->dma[HEX_DM2_CTRL] = HEX_DM2_RESET_VALUE;
 
     s->regs[HEX_SREG_EVB] = s->boot_evb;
     s->regs[HEX_SREG_CFGBASE] = HEXAGON_CFG_ADDR_BASE(s->config_table_addr);

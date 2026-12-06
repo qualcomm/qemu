@@ -371,6 +371,10 @@ static void coredump(CPUHexagonState *env)
         fprintf(f, "0x%x, Stack limit check error",
                 HEX_CAUSE_STACK_LIMIT);
         break;
+    case HEX_CAUSE_DMA_ERROR:
+        fprintf(f, "0x%x, DMA error @ 0x%" PRIx32,
+                HEX_CAUSE_DMA_ERROR, env->t_sreg[HEX_SREG_BADVA]);
+        break;
     case HEX_CAUSE_VECTOR_STACK_OVERFLOW:
         fprintf(f, "0x%x, Vector stack overflow",
                 HEX_CAUSE_VECTOR_STACK_OVERFLOW);
@@ -1048,6 +1052,12 @@ void hexagon_cpu_do_interrupt(CPUState *cs)
             break;
 
         case HEX_CAUSE_STACK_LIMIT:
+            hexagon_ssr_set_cause(env, env->cause_code);
+            set_addresses(env, 0, cs->exception_index);
+            break;
+
+        case HEX_CAUSE_DMA_ERROR:
+            /* BADVA is the descriptor the DMA stopped at. */
             hexagon_ssr_set_cause(env, env->cause_code);
             set_addresses(env, 0, cs->exception_index);
             break;

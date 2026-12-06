@@ -9,6 +9,7 @@
 #define HEXAGON_DMA_H
 
 #include "cpu-qom.h"
+#include "qemu/typedefs.h"
 #include "exec/target_long.h"
 
 /* DM0 status, as observed by dmpoll/dmwait/dmpause. */
@@ -21,8 +22,10 @@ typedef struct HexagonDMAState {
     uint32_t status;
     /* DM1-shaped syndrome for the last error, valid while status is error. */
     uint32_t syndrome;
-    /* Guest VA of the descriptor last started/resumed from. */
+    /* Guest VA of the descriptor the engine is on, or stopped at in error. */
     uint32_t desc_ptr;
+    /* The DMA error exception has been raised for the current error. */
+    bool error_reported;
 } HexagonDMAState;
 
 void hexagon_dma_reset(HexagonDMAState *dma);
@@ -31,7 +34,7 @@ void hexagon_dma_reset(HexagonDMAState *dma);
 #define HEX_DMA_VERSION_UNSET UINT32_MAX
 
 /*
- * User-DMA architecture version: 1, 2, 4, 6 or 8, or 0 if the core has no
+ * User-DMA architecture version: 1, 2, 4, 6, 8 or 12, or 0 if the core has no
  * User DMA engine.  System emulation takes it from the config table and
  * treats an unspecified version as no engine.
  */
@@ -52,6 +55,22 @@ uint32_t hexagon_dma_htid(HexagonCPU *cpu);
  */
 void hexagon_dma_run_chain(HexagonCPU *cpu, target_ulong desc_va,
                            uintptr_t ra);
+
+/*
+ * DMResume: restart the chain at the descriptor in dm0, or, if dm0 is the
+ * error state a DMPause returned, put the engine back in that error state.
+ */
+void hexagon_dma_resume(HexagonCPU *cpu, uint32_t dm0, uintptr_t ra);
+
+/*
+ * Settle the engine for DMPoll and DMWait: carry on with a chain that
+ * stalled on a page the guest has since fixed, and raise the DMA error
+ * exception if DM2 asks for it.  Either may raise a guest exception.
+ */
+void hexagon_dma_service(HexagonCPU *cpu, uintptr_t ra);
+
+/* DM0: the engine state, and the descriptor pointer unless it is idle. */
+uint32_t hexagon_dma_dm0(HexagonCPU *cpu);
 
 /* Patch tail_va's next-descriptor field to point at new_va. */
 void hexagon_dma_link(HexagonCPU *cpu, target_ulong tail_va,

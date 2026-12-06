@@ -20,7 +20,7 @@ void HELPER(dmstart)(CPUHexagonState *env, uint32_t RsV)
 void HELPER(dmresume)(CPUHexagonState *env, uint32_t RsV)
 {
     trace_hexagon_dma_resume(hexagon_dma_htid(env_archcpu(env)), RsV);
-    hexagon_dma_run_chain(env_archcpu(env), RsV & ~0xf, GETPC());
+    hexagon_dma_resume(env_archcpu(env), RsV, GETPC());
 }
 
 /* dmlink(Rs, Rt): Rs is the tail of the chain, Rt the descriptor to append. */
@@ -36,16 +36,22 @@ void HELPER(dmlink)(CPUHexagonState *env, uint32_t RsV, uint32_t RtV)
 
 uint32_t HELPER(dmpoll)(CPUHexagonState *env)
 {
-    return env_archcpu(env)->dma.status;
+    HexagonCPU *cpu = env_archcpu(env);
+
+    hexagon_dma_service(cpu, GETPC());
+    return hexagon_dma_dm0(cpu);
 }
 
 uint32_t HELPER(dmwait)(CPUHexagonState *env)
 {
+    HexagonCPU *cpu = env_archcpu(env);
+
     /*
-     * The engine is synchronous: there is never a "running" state to
-     * wait for by the time dmwait executes.
+     * The engine is synchronous: there is never a "running" state to wait
+     * for by the time dmwait executes, only a chain stalled on a fault.
      */
-    return env_archcpu(env)->dma.status;
+    hexagon_dma_service(cpu, GETPC());
+    return hexagon_dma_dm0(cpu);
 }
 
 uint32_t HELPER(dmpause)(CPUHexagonState *env)
@@ -66,11 +72,11 @@ void HELPER(dmcfgwr)(CPUHexagonState *env, uint32_t index, uint32_t value)
 uint32_t HELPER(dmsyncht)(CPUHexagonState *env)
 {
     /* Synchronous DMA leaves no posted transactions to drain. */
-    return env_archcpu(env)->dma.status;
+    return hexagon_dma_dm0(env_archcpu(env));
 }
 
 uint32_t HELPER(dmtlbsynch)(CPUHexagonState *env)
 {
     /* Synchronous DMA leaves no TLB-associated transactions to drain. */
-    return env_archcpu(env)->dma.status;
+    return hexagon_dma_dm0(env_archcpu(env));
 }

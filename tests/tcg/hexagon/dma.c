@@ -19,6 +19,8 @@ int err;
 
 #define DM0_STATUS_IDLE   0x00000000
 #define DM0_STATUS_ERROR  0x00000002
+/* DM0 also holds the descriptor pointer in bits 31:4 while not idle. */
+#define DM0_STATE_MASK    0x00000003
 
 #define DESC_DESCTYPE_TYPE0  (0u << 24)
 #define DESC_DESCTYPE_TYPE1  (1u << 24)
@@ -364,8 +366,8 @@ static void test_misaligned_descriptor(void)
 
     /* buf + 1 is guaranteed misaligned relative to the 16-byte requirement. */
     dmstart((uint32_t)(uintptr_t)(buf + 1));
-    check32(dmpoll(), DM0_STATUS_ERROR);
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
 }
 
 static void test_misaligned_type1_descriptor(void)
@@ -376,8 +378,8 @@ static void test_misaligned_type1_descriptor(void)
     memset(desc, 0, sizeof(*desc));
     (*desc)[1] = DESC_DESCTYPE_TYPE1;
     dmstart((uint32_t)(uintptr_t)desc);
-    check32(dmpoll(), DM0_STATUS_ERROR);
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
 }
 
 static void test_unsupported_control(void)
@@ -393,11 +395,11 @@ static void test_unsupported_control(void)
     desc[3] = (uint32_t)(uintptr_t)dst;
 
     dmstart((uint32_t)(uintptr_t)desc);
-    check32(dmpoll(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
     for (int i = 0; i < sizeof(dst); i++) {
         check32(dst[i], 0);
     }
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
 }
 
 static void test_unsupported_width_offset(void)
@@ -417,11 +419,11 @@ static void test_unsupported_width_offset(void)
     desc[7] = 1;
 
     dmstart((uint32_t)(uintptr_t)desc);
-    check32(dmpoll(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
     for (int i = 0; i < sizeof(dst); i++) {
         check32(dst[i], 0);
     }
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
 }
 
 static void test_error_state_commands(void)
@@ -441,12 +443,12 @@ static void test_error_state_commands(void)
     good[3] = (uint32_t)(uintptr_t)dst;
 
     dmstart((uint32_t)(uintptr_t)bad);
-    check32(dmpoll(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
     dmstart((uint32_t)(uintptr_t)good);
-    check32(dmpoll(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
     dmlink((uint32_t)(uintptr_t)bad, (uint32_t)(uintptr_t)good);
     check32(bad[0], 0);
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
     check32(dmpoll(), DM0_STATUS_IDLE);
 
     dmstart((uint32_t)(uintptr_t)good);
@@ -466,8 +468,8 @@ static void test_cyclic_chain(void)
     desc[3] = 0;
 
     dmstart((uint32_t)(uintptr_t)desc);
-    check32(dmpoll(), DM0_STATUS_ERROR);
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
 }
 
 /*
@@ -524,11 +526,11 @@ static void test_unsupported_descriptor_type(void)
     desc[7] = 0;
 
     dmstart((uint32_t)(uintptr_t)desc);
-    check32(dmpoll(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
     for (int i = 0; i < sizeof(dst); i++) {
         check32(dst[i], 0);
     }
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
 }
 
 static void test_wide_2d_zero_width(void)
@@ -565,8 +567,8 @@ static void test_address_space_overflow(void)
     desc[7] = 0;
 
     dmstart((uint32_t)(uintptr_t)desc);
-    check32(dmpoll(), DM0_STATUS_ERROR);
-    check32(dmpause(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
+    check32(dmpause() & DM0_STATE_MASK, DM0_STATUS_ERROR);
 }
 
 static void test_descriptor_fault_status(void)
@@ -583,7 +585,7 @@ static void test_descriptor_fault_status(void)
         dmstart(0x10);
         err++;
     }
-    check32(dmpoll(), DM0_STATUS_ERROR);
+    check32(dmpoll() & DM0_STATE_MASK, DM0_STATUS_ERROR);
     signal(SIGSEGV, SIG_DFL);
 }
 
