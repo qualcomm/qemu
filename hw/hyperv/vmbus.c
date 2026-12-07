@@ -21,7 +21,7 @@
 #include "hw/core/sysbus.h"
 #include "exec/cpu-common.h"
 #include "system/kvm.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "trace.h"
 
 enum {
@@ -2301,11 +2301,12 @@ static void vmbus_dev_realize(DeviceState *dev, Error **errp)
         }
     }
 
-    vdev->dma_as = &address_space_memory;
+    address_space_init(&vdev->as, get_system_memory(), "vmbus-dev");
+    vdev->dma_as = &vdev->as;
 
     create_channels(vmbus, vdev, &err);
     if (err) {
-        goto error_out;
+        goto err_create_channels;
     }
 
     if (vdc->vmdev_realize) {
@@ -2318,6 +2319,8 @@ static void vmbus_dev_realize(DeviceState *dev, Error **errp)
 
 err_vdc_realize:
     free_channels(vdev);
+err_create_channels:
+    address_space_destroy(&vdev->as);
 error_out:
     error_propagate(errp, err);
 }
@@ -2350,6 +2353,7 @@ static void vmbus_dev_unrealize(DeviceState *dev)
         vdc->vmdev_unrealize(vdev);
     }
     free_channels(vdev);
+    address_space_destroy(&vdev->as);
 }
 
 /*
