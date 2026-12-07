@@ -13,7 +13,7 @@
 #include "qemu/osdep.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "hw/ppc/spapr.h"
 #include "hw/core/qdev-properties.h"
@@ -70,7 +70,8 @@ static ssize_t tpm_execute(SpaprTpmProxy *tpm_proxy, target_ulong *args)
         }
     }
 
-    physical_memory_read(data_in, buf_in, data_in_size);
+    address_space_read(&tpm_proxy->as, data_in, MEMTXATTRS_UNSPECIFIED, buf_in,
+                       data_in_size);
 
     do {
         ret = write(tpm_proxy->host_fd, buf_in, data_in_size);
@@ -95,7 +96,8 @@ static ssize_t tpm_execute(SpaprTpmProxy *tpm_proxy, target_ulong *args)
         return H_RESOURCE;
     }
 
-    physical_memory_write(data_out, buf_out, ret);
+    address_space_write(&tpm_proxy->as, data_out, MEMTXATTRS_UNSPECIFIED,
+                        buf_out, ret);
     args[0] = ret;
 
     return H_SUCCESS;
@@ -138,6 +140,7 @@ static void spapr_tpm_proxy_realize(DeviceState *d, Error **errp)
 
     tpm_proxy->host_fd = -1;
     qemu_register_reset(spapr_tpm_proxy_reset, tpm_proxy);
+    address_space_init(&tpm_proxy->as, get_system_memory(), "spapr-tpm-proxy");
 }
 
 static void spapr_tpm_proxy_unrealize(DeviceState *d)
@@ -145,6 +148,7 @@ static void spapr_tpm_proxy_unrealize(DeviceState *d)
     SpaprTpmProxy *tpm_proxy = SPAPR_TPM_PROXY(d);
 
     qemu_unregister_reset(spapr_tpm_proxy_reset, tpm_proxy);
+    address_space_destroy(&tpm_proxy->as);
 }
 
 static const Property spapr_tpm_proxy_properties[] = {
