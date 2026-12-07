@@ -20,6 +20,7 @@
 #include "system/system.h"
 #include "system/xen.h"
 #include "system/xen-mapcache.h"
+#include "system/address-spaces.h"
 
 MemoryRegion xen_memory, xen_grants;
 
@@ -322,7 +323,7 @@ static void do_outp(uint32_t addr,
  *                    attrs, val, req->size, 0/1)
  * except without the integer overflow problems.
  */
-static void rw_phys_req_item(hwaddr addr,
+static void rw_phys_req_item(XenIOState *state, hwaddr addr,
                              ioreq_t *req, uint32_t i, void *val, int rw)
 {
     /* Do everything unsigned so overflow just results in a truncated result
@@ -334,23 +335,23 @@ static void rw_phys_req_item(hwaddr addr,
     } else {
         addr += offset;
     }
-    address_space_rw(&address_space_memory, addr, MEMTXATTRS_UNSPECIFIED,
+    address_space_rw(&state->memory_as, addr, MEMTXATTRS_UNSPECIFIED,
                      val, req->size, rw);
 }
 
-static inline void read_phys_req_item(hwaddr addr,
+static inline void read_phys_req_item(XenIOState *state, hwaddr addr,
                                       ioreq_t *req, uint32_t i, void *val)
 {
-    rw_phys_req_item(addr, req, i, val, 0);
+    rw_phys_req_item(state, addr, req, i, val, 0);
 }
-static inline void write_phys_req_item(hwaddr addr,
+static inline void write_phys_req_item(XenIOState *state, hwaddr addr,
                                        ioreq_t *req, uint32_t i, void *val)
 {
-    rw_phys_req_item(addr, req, i, val, 1);
+    rw_phys_req_item(state, addr, req, i, val, 1);
 }
 
 
-void cpu_ioreq_pio(ioreq_t *req)
+void cpu_ioreq_pio(XenIOState *state, ioreq_t *req)
 {
     uint32_t i;
 
@@ -381,7 +382,7 @@ void cpu_ioreq_pio(ioreq_t *req)
 
             for (i = 0; i < req->count; i++) {
                 tmp = do_inp(req->addr, req->size);
-                write_phys_req_item(req->data, req, i, &tmp);
+                write_phys_req_item(state, req->data, req, i, &tmp);
             }
         }
     } else if (req->dir == IOREQ_WRITE) {
@@ -393,14 +394,14 @@ void cpu_ioreq_pio(ioreq_t *req)
             for (i = 0; i < req->count; i++) {
                 uint32_t tmp = 0;
 
-                read_phys_req_item(req->data, req, i, &tmp);
+                read_phys_req_item(state, req->data, req, i, &tmp);
                 do_outp(req->addr, req->size, tmp);
             }
         }
     }
 }
 
-static void cpu_ioreq_move(ioreq_t *req)
+static void cpu_ioreq_move(XenIOState *state, ioreq_t *req)
 {
     uint32_t i;
 
@@ -419,11 +420,11 @@ static void cpu_ioreq_move(ioreq_t *req)
     if (!req->data_is_ptr) {
         if (req->dir == IOREQ_READ) {
             for (i = 0; i < req->count; i++) {
-                read_phys_req_item(req->addr, req, i, &req->data);
+                read_phys_req_item(state, req->addr, req, i, &req->data);
             }
         } else if (req->dir == IOREQ_WRITE) {
             for (i = 0; i < req->count; i++) {
-                write_phys_req_item(req->addr, req, i, &req->data);
+                write_phys_req_item(state, req->addr, req, i, &req->data);
             }
         }
     } else {
@@ -431,13 +432,13 @@ static void cpu_ioreq_move(ioreq_t *req)
 
         if (req->dir == IOREQ_READ) {
             for (i = 0; i < req->count; i++) {
-                read_phys_req_item(req->addr, req, i, &tmp);
-                write_phys_req_item(req->data, req, i, &tmp);
+                read_phys_req_item(state, req->addr, req, i, &tmp);
+                write_phys_req_item(state, req->data, req, i, &tmp);
             }
         } else if (req->dir == IOREQ_WRITE) {
             for (i = 0; i < req->count; i++) {
-                read_phys_req_item(req->data, req, i, &tmp);
-                write_phys_req_item(req->addr, req, i, &tmp);
+                read_phys_req_item(state, req->data, req, i, &tmp);
+                write_phys_req_item(state, req->addr, req, i, &tmp);
             }
         }
     }
@@ -486,9 +487,9 @@ static void cpu_ioreq_config(XenIOState *state, ioreq_t *req)
                     req->size);
                 trace_cpu_ioreq_config_read(req, xendev->sbdf, reg,
                                             req->size, tmp);
-                write_phys_req_item(req->data, req, 0, &tmp);
+                write_phys_req_item(state, req->data, req, 0, &tmp);
             } else if (req->dir == IOREQ_WRITE) {
-                read_phys_req_item(req->data, req, 0, &tmp);
+                read_phys_req_item(state, req->data, req, 0, &tmp);
                 trace_cpu_ioreq_config_write(req, xendev->sbdf, reg,
                                              req->size, tmp);
                 pci_host_config_write_common(
@@ -517,10 +518,10 @@ static void handle_ioreq(XenIOState *state, ioreq_t *req)
 
     switch (req->type) {
         case IOREQ_TYPE_PIO:
-            cpu_ioreq_pio(req);
+            cpu_ioreq_pio(state, req);
             break;
         case IOREQ_TYPE_COPY:
-            cpu_ioreq_move(req);
+            cpu_ioreq_move(state, req);
             break;
         case IOREQ_TYPE_TIMEOFFSET:
             qapi_event_send_rtc_change((int64_t)req->data, "");
@@ -941,7 +942,8 @@ static void xen_do_ioreq_register(XenIOState *state,
     qemu_add_vm_change_state_handler(xen_hvm_change_state_handler, state);
 
     state->memory_listener = *xen_memory_listener;
-    memory_listener_register(&state->memory_listener, &address_space_memory);
+    address_space_init(&state->memory_as, get_system_memory(), "xen-memory");
+    memory_listener_register(&state->memory_listener, &state->memory_as);
 
     state->io_listener = xen_io_listener;
     memory_listener_register(&state->io_listener, &address_space_io);
