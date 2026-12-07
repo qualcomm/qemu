@@ -208,9 +208,10 @@ static void emc_update_irq_from_reg_change(NPCM7xxEMCState *emc)
     emc_update_rx_irq(emc);
 }
 
-static int emc_read_tx_desc(dma_addr_t addr, NPCM7xxEMCTxDesc *desc)
+static int emc_read_tx_desc(NPCM7xxEMCState *emc,
+                            dma_addr_t addr, NPCM7xxEMCTxDesc *desc)
 {
-    if (dma_memory_read(&address_space_memory, addr, desc,
+    if (dma_memory_read(&emc->dma_as, addr, desc,
                         sizeof(*desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to read descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -223,7 +224,8 @@ static int emc_read_tx_desc(dma_addr_t addr, NPCM7xxEMCTxDesc *desc)
     return 0;
 }
 
-static int emc_write_tx_desc(const NPCM7xxEMCTxDesc *desc, dma_addr_t addr)
+static int emc_write_tx_desc(NPCM7xxEMCState *emc,
+                             const NPCM7xxEMCTxDesc *desc, dma_addr_t addr)
 {
     NPCM7xxEMCTxDesc le_desc;
 
@@ -231,7 +233,7 @@ static int emc_write_tx_desc(const NPCM7xxEMCTxDesc *desc, dma_addr_t addr)
     le_desc.txbsa = cpu_to_le32(desc->txbsa);
     le_desc.status_and_length = cpu_to_le32(desc->status_and_length);
     le_desc.ntxdsa = cpu_to_le32(desc->ntxdsa);
-    if (dma_memory_write(&address_space_memory, addr, &le_desc,
+    if (dma_memory_write(&emc->dma_as, addr, &le_desc,
                          sizeof(le_desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to write descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -240,9 +242,10 @@ static int emc_write_tx_desc(const NPCM7xxEMCTxDesc *desc, dma_addr_t addr)
     return 0;
 }
 
-static int emc_read_rx_desc(dma_addr_t addr, NPCM7xxEMCRxDesc *desc)
+static int emc_read_rx_desc(NPCM7xxEMCState *emc,
+                            dma_addr_t addr, NPCM7xxEMCRxDesc *desc)
 {
-    if (dma_memory_read(&address_space_memory, addr, desc,
+    if (dma_memory_read(&emc->dma_as, addr, desc,
                         sizeof(*desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to read descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -255,7 +258,8 @@ static int emc_read_rx_desc(dma_addr_t addr, NPCM7xxEMCRxDesc *desc)
     return 0;
 }
 
-static int emc_write_rx_desc(const NPCM7xxEMCRxDesc *desc, dma_addr_t addr)
+static int emc_write_rx_desc(NPCM7xxEMCState *emc,
+                             const NPCM7xxEMCRxDesc *desc, dma_addr_t addr)
 {
     NPCM7xxEMCRxDesc le_desc;
 
@@ -263,7 +267,7 @@ static int emc_write_rx_desc(const NPCM7xxEMCRxDesc *desc, dma_addr_t addr)
     le_desc.rxbsa = cpu_to_le32(desc->rxbsa);
     le_desc.reserved = cpu_to_le32(desc->reserved);
     le_desc.nrxdsa = cpu_to_le32(desc->nrxdsa);
-    if (dma_memory_write(&address_space_memory, addr, &le_desc,
+    if (dma_memory_write(&emc->dma_as, addr, &le_desc,
                          sizeof(le_desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to write descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -307,7 +311,7 @@ static void emc_set_next_tx_descriptor(NPCM7xxEMCState *emc,
                                        uint32_t desc_addr)
 {
     /* Update the current descriptor, if only to reset the owner flag. */
-    if (emc_write_tx_desc(tx_desc, desc_addr)) {
+    if (emc_write_tx_desc(emc, tx_desc, desc_addr)) {
         /*
          * We just read it so this shouldn't generally happen.
          * Error already reported.
@@ -322,7 +326,7 @@ static void emc_set_next_rx_descriptor(NPCM7xxEMCState *emc,
                                        uint32_t desc_addr)
 {
     /* Update the current descriptor, if only to reset the owner flag. */
-    if (emc_write_rx_desc(rx_desc, desc_addr)) {
+    if (emc_write_rx_desc(emc, rx_desc, desc_addr)) {
         /*
          * We just read it so this shouldn't generally happen.
          * Error already reported.
@@ -343,7 +347,7 @@ static void emc_try_send_next_packet(NPCM7xxEMCState *emc)
     uint8_t *buf;
     g_autofree uint8_t *malloced_buf = NULL;
 
-    if (emc_read_tx_desc(desc_addr, &tx_desc)) {
+    if (emc_read_tx_desc(emc, desc_addr, &tx_desc)) {
         /* Error reading descriptor, already reported. */
         emc_halt_tx(emc, REG_MISTA_TXBERR);
         emc_update_tx_irq(emc);
@@ -378,7 +382,7 @@ static void emc_try_send_next_packet(NPCM7xxEMCState *emc)
         buf = malloced_buf;
     }
 
-    if (dma_memory_read(&address_space_memory, next_buf_addr, buf,
+    if (dma_memory_read(&emc->dma_as, next_buf_addr, buf,
                         length, MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to read packet @ 0x%x\n",
                       __func__, next_buf_addr);
@@ -550,7 +554,7 @@ static ssize_t emc_receive(NetClientState *nc, const uint8_t *buf, size_t len1)
     }
 
     desc_addr = RX_DESC_NRXDSA(emc->regs[REG_CRXDSA]);
-    if (emc_read_rx_desc(desc_addr, &rx_desc)) {
+    if (emc_read_rx_desc(emc, desc_addr, &rx_desc)) {
         /* Error reading descriptor, already reported. */
         emc_halt_rx(emc, REG_MISTA_RXBERR);
         emc_update_rx_irq(emc);
@@ -576,10 +580,10 @@ static ssize_t emc_receive(NetClientState *nc, const uint8_t *buf, size_t len1)
 
     buf_addr = rx_desc.rxbsa;
     emc->regs[REG_CRXBSA] = buf_addr;
-    if (dma_memory_write(&address_space_memory, buf_addr, buf,
+    if (dma_memory_write(&emc->dma_as, buf_addr, buf,
                          len, MEMTXATTRS_UNSPECIFIED) ||
         (!(emc->regs[REG_MCMDR] & REG_MCMDR_SPCRC) &&
-         dma_memory_write(&address_space_memory, buf_addr + len,
+         dma_memory_write(&emc->dma_as, buf_addr + len,
                           crc_ptr, 4, MEMTXATTRS_UNSPECIFIED))) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Bus error writing packet\n",
                       __func__);
@@ -823,6 +827,7 @@ static void npcm7xx_emc_realize(DeviceState *dev, Error **errp)
                             object_get_typename(OBJECT(dev)), dev->id,
                             &dev->mem_reentrancy_guard, emc);
     qemu_format_nic_info_str(qemu_get_queue(emc->nic), emc->conf.macaddr.a);
+    address_space_init(&emc->dma_as, get_system_memory(), "npcm7xx-emc");
 }
 
 static void npcm7xx_emc_unrealize(DeviceState *dev)
@@ -830,6 +835,7 @@ static void npcm7xx_emc_unrealize(DeviceState *dev)
     NPCM7xxEMCState *emc = NPCM7XX_EMC(dev);
 
     qemu_del_nic(emc->nic);
+    address_space_destroy(&emc->dma_as);
 }
 
 static const VMStateDescription vmstate_npcm7xx_emc = {
