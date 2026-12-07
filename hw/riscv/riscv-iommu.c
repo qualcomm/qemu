@@ -2794,14 +2794,18 @@ static void riscv_iommu_realize(DeviceState *dev, Error **errp)
                0x00, s->hpm_cntrs * 8);
     }
 
+    /* Untranslated view of system memory. */
+    address_space_init(&s->sysmem_as, get_system_memory(),
+        "riscv-iommu-sysmem");
+
     /* Memory region for downstream access, if specified. */
     if (s->target_mr) {
         s->target_as = g_new0(AddressSpace, 1);
         address_space_init(s->target_as, s->target_mr,
             "riscv-iommu-downstream");
     } else {
-        /* Fallback to global system memory. */
-        s->target_as = &address_space_memory;
+        /* Fallback to system memory. */
+        s->target_as = &s->sysmem_as;
     }
 
     /* Memory region for untranslated MRIF/MSI writes */
@@ -2824,6 +2828,7 @@ static void riscv_iommu_unrealize(DeviceState *dev)
         g_hash_table_unref(s->hpm_event_ctr_map);
         timer_free(s->hpm_timer);
     }
+    address_space_destroy(&s->sysmem_as);
 }
 
 void riscv_iommu_reset(RISCVIOMMUState *s)
@@ -2973,6 +2978,7 @@ static inline bool pci_is_iommu(PCIDevice *pdev)
 static AddressSpace *riscv_iommu_find_as(PCIBus *bus, void *opaque, int devfn)
 {
     RISCVIOMMUState *s = (RISCVIOMMUState *) opaque;
+    RISCVIOMMUState *iommu = s;
     PCIDevice *pdev = pci_find_device(bus, pci_bus_num(bus), devfn);
     AddressSpace *as = NULL;
 
@@ -2991,7 +2997,7 @@ static AddressSpace *riscv_iommu_find_as(PCIBus *bus, void *opaque, int devfn)
         s = s->iommus.le_next;
     }
 
-    return as ? as : &address_space_memory;
+    return as ? as : &iommu->sysmem_as;
 }
 
 static const PCIIOMMUOps riscv_iommu_ops = {

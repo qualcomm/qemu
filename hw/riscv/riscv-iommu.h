@@ -63,6 +63,8 @@ struct RISCVIOMMUState {
 
     /* IOMMU target address space */
     AddressSpace *target_as;
+    /* Untranslated view of system memory */
+    AddressSpace sysmem_as;
     MemoryRegion *target_mr;
 
     /* MSI / MRIF access trap */
