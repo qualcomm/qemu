@@ -20,6 +20,7 @@
 #include "tests/qtest/libqos/pci-pc.h"
 #include "fuzz.h"
 #include "string.h"
+#include "system/address-spaces.h"
 #include "system/memory.h"
 #include "system/ram_addr.h"
 #include "hw/core/qdev.h"
@@ -333,10 +334,13 @@ static bool get_pio_address(address_range *result,
     return result->addr <= 0xFFFF ? found : false;
 }
 
+/* Address space used to find the fuzzable memory regions in system memory */
+static AddressSpace *fuzz_memory_as;
+
 static bool get_mmio_address(address_range *result,
                              uint8_t index, uint32_t offset)
 {
-    return get_io_address(result, &address_space_memory, index, offset);
+    return get_io_address(result, fuzz_memory_as, index, offset);
 }
 
 static void op_in(QTestState *s, const unsigned char * data, size_t len)
@@ -772,6 +776,9 @@ static void generic_pre_fuzz(QTestState *s)
     MemoryRegion *mr;
     char **result;
     GString *name_pattern;
+
+    fuzz_memory_as = g_new0(AddressSpace, 1);
+    address_space_init(fuzz_memory_as, get_system_memory(), "generic-fuzz");
 
     if (!getenv("QEMU_FUZZ_OBJECTS")) {
         usage();
