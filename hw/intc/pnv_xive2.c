@@ -180,7 +180,7 @@ static uint64_t pnv_xive2_vst_addr_indirect(PnvXive2 *xive, uint32_t type,
 
     /* Get the page size of the indirect table. */
     vsd_addr = vsd & VSD_ADDRESS_MASK;
-    ldq_be_dma(&address_space_memory, vsd_addr, &vsd, MEMTXATTRS_UNSPECIFIED);
+    ldq_be_dma(&XIVE2_ROUTER(xive)->as, vsd_addr, &vsd, MEMTXATTRS_UNSPECIFIED);
 
     if (!(vsd & VSD_ADDRESS_MASK)) {
 #ifdef XIVE2_DEBUG
@@ -203,7 +203,7 @@ static uint64_t pnv_xive2_vst_addr_indirect(PnvXive2 *xive, uint32_t type,
     /* Load the VSD we are looking for, if not already done */
     if (vsd_idx) {
         vsd_addr = vsd_addr + vsd_idx * XIVE_VSD_SIZE;
-        ldq_be_dma(&address_space_memory, vsd_addr, &vsd,
+        ldq_be_dma(&XIVE2_ROUTER(xive)->as, vsd_addr, &vsd,
                    MEMTXATTRS_UNSPECIFIED);
 
         if (!(vsd & VSD_ADDRESS_MASK)) {
@@ -290,7 +290,7 @@ static int pnv_xive2_vst_read(PnvXive2 *xive, uint32_t type, uint8_t blk,
         return -1;
     }
 
-    result = address_space_read(&address_space_memory, addr,
+    result = address_space_read(&XIVE2_ROUTER(xive)->as, addr,
                                 MEMTXATTRS_UNSPECIFIED, data,
                                 info->size);
     if (result != MEMTX_OK) {
@@ -315,11 +315,11 @@ static int pnv_xive2_vst_write(PnvXive2 *xive, uint32_t type, uint8_t blk,
     }
 
     if (word_number == XIVE_VST_WORD_ALL) {
-        result = address_space_write(&address_space_memory, addr,
+        result = address_space_write(&XIVE2_ROUTER(xive)->as, addr,
                                      MEMTXATTRS_UNSPECIFIED, data,
                                      info->size);
     } else {
-        result = address_space_write(&address_space_memory,
+        result = address_space_write(&XIVE2_ROUTER(xive)->as,
                                      addr + word_number * 4,
                                      MEMTXATTRS_UNSPECIFIED,
                                      data + word_number * 4, 4);
@@ -434,7 +434,7 @@ static int pnv_xive2_inject_notify(PnvXive2 *xive, int type)
         return -1;
     }
 
-    address_space_stb(&address_space_memory, addr + offset + type, byte,
+    address_space_stb(&XIVE2_ROUTER(xive)->as, addr + offset + type, byte,
                       MEMTXATTRS_UNSPECIFIED, &result);
     assert(result == MEMTX_OK);
 
@@ -2659,7 +2659,7 @@ static uint64_t pnv_xive2_vst_per_subpage(PnvXive2 *xive, uint32_t type)
 
     /* Get the page size of the indirect table. */
     vsd_addr = vsd & VSD_ADDRESS_MASK;
-    ldq_be_dma(&address_space_memory, vsd_addr, &vsd, MEMTXATTRS_UNSPECIFIED);
+    ldq_be_dma(&XIVE2_ROUTER(xive)->as, vsd_addr, &vsd, MEMTXATTRS_UNSPECIFIED);
 
     if (!(vsd & VSD_ADDRESS_MASK)) {
 #ifdef XIVE2_DEBUG
