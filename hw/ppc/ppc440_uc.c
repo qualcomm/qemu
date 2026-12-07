@@ -18,7 +18,7 @@
 #include "hw/core/qdev-properties.h"
 #include "hw/pci/pci.h"
 #include "exec/cpu-common.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "target/ppc/cpu.h"
 #include "ppc440.h"
@@ -532,6 +532,7 @@ typedef struct {
 
 typedef struct {
     int base;
+    AddressSpace *as;
     PPC4xxDmaChnl ch[4];
     uint32_t sr;
 } PPC4xxDmaState;
@@ -607,10 +608,10 @@ static void dcr_write_dma(void *opaque, int dcrn, uint32_t val)
                     width = 1 << ((val & DMA0_CR_PW) >> 25);
                     xferlen = count * width;
                     wlen = rlen = xferlen;
-                    rptr = physical_memory_map(dma->ch[chnl].sa, &rlen,
-                                                   false);
-                    wptr = physical_memory_map(dma->ch[chnl].da, &wlen,
-                                                   true);
+                    rptr = address_space_map(dma->as, dma->ch[chnl].sa, &rlen,
+                                             false, MEMTXATTRS_UNSPECIFIED);
+                    wptr = address_space_map(dma->as, dma->ch[chnl].da, &wlen,
+                                             true, MEMTXATTRS_UNSPECIFIED);
                     if (rptr && rlen == xferlen && wptr && wlen == xferlen) {
                         if (!(val & DMA0_CR_DEC) &&
                             val & DMA0_CR_SAI && val & DMA0_CR_DAI) {
@@ -632,10 +633,10 @@ static void dcr_write_dma(void *opaque, int dcrn, uint32_t val)
                         }
                     }
                     if (wptr) {
-                        physical_memory_unmap(wptr, wlen, 1, didx);
+                        address_space_unmap(dma->as, wptr, wlen, 1, didx);
                     }
                     if (rptr) {
-                        physical_memory_unmap(rptr, rlen, 0, sidx);
+                        address_space_unmap(dma->as, rptr, rlen, 0, sidx);
                     }
                 }
             }
@@ -682,9 +683,11 @@ static void ppc4xx_dma_reset(void *opaque)
 {
     PPC4xxDmaState *dma = opaque;
     int dma_base = dma->base;
+    AddressSpace *as = dma->as;
 
     memset(dma, 0, sizeof(*dma));
     dma->base = dma_base;
+    dma->as = as;
 }
 
 void ppc4xx_dma_init(CPUPPCState *env, int dcr_base)
@@ -694,6 +697,8 @@ void ppc4xx_dma_init(CPUPPCState *env, int dcr_base)
 
     dma = g_malloc0(sizeof(*dma));
     dma->base = dcr_base;
+    dma->as = g_new0(AddressSpace, 1);
+    address_space_init(dma->as, get_system_memory(), "ppc4xx-dma");
     qemu_register_reset(&ppc4xx_dma_reset, dma);
     for (i = 0; i < 4; i++) {
         ppc_dcr_register(env, dcr_base + i * 8 + DMA0_CR,
