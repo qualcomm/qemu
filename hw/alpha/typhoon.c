@@ -7,6 +7,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "system/address-spaces.h"
 #include "qemu/module.h"
 #include "qemu/units.h"
 #include "exec/cpu-interrupt.h"
@@ -43,6 +44,7 @@ typedef struct TyphoonPchip {
     MemoryRegion reg_conf;
 
     AddressSpace iommu_as;
+    AddressSpace sysmem_as;
     IOMMUMemoryRegion iommu;
 
     uint64_t ctl;
@@ -607,10 +609,11 @@ static const MemoryRegionOps pchip_ops = {
 
 /* A subroutine of typhoon_translate_iommu that builds an IOMMUTLBEntry
    using the given translated address and mask.  */
-static bool make_iommu_tlbe(hwaddr taddr, hwaddr mask, IOMMUTLBEntry *ret)
+static bool make_iommu_tlbe(AddressSpace *as,
+                            hwaddr taddr, hwaddr mask, IOMMUTLBEntry *ret)
 {
     *ret = (IOMMUTLBEntry) {
-        .target_as = &address_space_memory,
+        .target_as = as,
         .translated_addr = taddr,
         .addr_mask = mask,
         .perm = IOMMU_RW,
@@ -620,9 +623,9 @@ static bool make_iommu_tlbe(hwaddr taddr, hwaddr mask, IOMMUTLBEntry *ret)
 
 /* A subroutine of typhoon_translate_iommu that handles scatter-gather
    translation, given the address of the PTE.  */
-static bool pte_translate(hwaddr pte_addr, IOMMUTLBEntry *ret)
+static bool pte_translate(AddressSpace *as, hwaddr pte_addr, IOMMUTLBEntry *ret)
 {
-    uint64_t pte = address_space_ldq_le(&address_space_memory, pte_addr,
+    uint64_t pte = address_space_ldq_le(as, pte_addr,
                                         MEMTXATTRS_UNSPECIFIED, NULL);
 
     /* Check valid bit.  */
@@ -630,12 +633,12 @@ static bool pte_translate(hwaddr pte_addr, IOMMUTLBEntry *ret)
         return false;
     }
 
-    return make_iommu_tlbe((pte & 0x3ffffe) << 12, 0x1fff, ret);
+    return make_iommu_tlbe(as, (pte & 0x3ffffe) << 12, 0x1fff, ret);
 }
 
 /* A subroutine of typhoon_translate_iommu that handles one of the
    four single-address-cycle translation windows.  */
-static bool window_translate(TyphoonWindow *win, hwaddr addr,
+static bool window_translate(AddressSpace *as, TyphoonWindow *win, hwaddr addr,
                              IOMMUTLBEntry *ret)
 {
     uint32_t wba = win->wba;
@@ -660,10 +663,10 @@ static bool window_translate(TyphoonWindow *win, hwaddr addr,
         /* See table 10-6, Generating PTE address for PCI DMA Address.  */
         pte_addr  = tba & ~(wsm >> 10);
         pte_addr |= (addr & (wsm | 0xfe000)) >> 10;
-        return pte_translate(pte_addr, ret);
+        return pte_translate(as, pte_addr, ret);
     } else {
         /* Direct-mapped translation.  */
-        return make_iommu_tlbe(tba & ~wsm_ext, wsm_ext, ret);
+        return make_iommu_tlbe(as, tba & ~wsm_ext, wsm_ext, ret);
     }
 }
 
@@ -676,6 +679,7 @@ static IOMMUTLBEntry typhoon_translate_iommu(IOMMUMemoryRegion *iommu,
                                              int iommu_idx)
 {
     TyphoonPchip *pchip = container_of(iommu, TyphoonPchip, iommu);
+    AddressSpace *as = &pchip->sysmem_as;
     IOMMUTLBEntry ret;
     int i;
 
@@ -691,14 +695,14 @@ static IOMMUTLBEntry typhoon_translate_iommu(IOMMUMemoryRegion *iommu,
 
         /* Check the first three windows.  */
         for (i = 0; i < 3; ++i) {
-            if (window_translate(&pchip->win[i], addr, &ret)) {
+            if (window_translate(as, &pchip->win[i], addr, &ret)) {
                 goto success;
             }
         }
 
         /* Check the fourth window for DAC disable.  */
         if ((pchip->win[3].wba & 0x80000000000ull) == 0
-            && window_translate(&pchip->win[3], addr, &ret)) {
+            && window_translate(as, &pchip->win[3], addr, &ret)) {
             goto success;
         }
     } else {
@@ -708,7 +712,7 @@ static IOMMUTLBEntry typhoon_translate_iommu(IOMMUMemoryRegion *iommu,
             /* Check for the DMA monster window.  */
             if (pchip->ctl & 0x40) {
                 /* See 10.1.4.4; in particular <39:35> is ignored.  */
-                make_iommu_tlbe(0, 0x007ffffffffull, &ret);
+                make_iommu_tlbe(as, 0, 0x007ffffffffull, &ret);
                 goto success;
             }
         }
@@ -720,7 +724,7 @@ static IOMMUTLBEntry typhoon_translate_iommu(IOMMUMemoryRegion *iommu,
 
                 pte_addr  = pchip->win[3].tba & 0x7ffc00000ull;
                 pte_addr |= (addr & 0xffffe000u) >> 10;
-                if (pte_translate(pte_addr, &ret)) {
+                if (pte_translate(as, pte_addr, &ret)) {
                         goto success;
                 }
             }
@@ -900,6 +904,8 @@ PCIBus *typhoon_init(MemoryRegion *ram, qemu_irq *p_isa_irq,
     memory_region_init_iommu(&s->pchip.iommu, sizeof(s->pchip.iommu),
                              TYPE_TYPHOON_IOMMU_MEMORY_REGION, OBJECT(s),
                              "iommu-typhoon", UINT64_MAX);
+    address_space_init(&s->pchip.sysmem_as, get_system_memory(),
+                       "pchip0-sysmem");
     address_space_init(&s->pchip.iommu_as, MEMORY_REGION(&s->pchip.iommu),
                        "pchip0-pci");
     pci_setup_iommu(b, &typhoon_iommu_ops, s);
