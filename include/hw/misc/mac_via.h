@@ -40,6 +40,7 @@ struct MOS6522Q800VIA1State {
     MOS6522State parent_obj;
 
     MemoryRegion via_mem;
+    AddressSpace as;
 
     qemu_irq auxmode_irq;
     uint8_t last_b;

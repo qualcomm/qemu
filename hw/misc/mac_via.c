@@ -896,14 +896,14 @@ static void via1_auxmode_update(MOS6522Q800VIA1State *v1s)
 #define MACOS_TIMEDBRA_VALUE  (0x2a00 * 3)
 #define MACOS_TIMESCCB_VALUE  (0x079d * 3)
 
-static bool via1_is_toolbox_timer_calibrated(void)
+static bool via1_is_toolbox_timer_calibrated(MOS6522Q800VIA1State *v1s)
 {
     /*
      * Indicate whether the MacOS toolbox has been calibrated by checking
      * for the value of our magic constants
      */
-    uint16_t timedbra = lduw_be_phys(&address_space_memory, MACOS_TIMEDBRA);
-    uint16_t timesccdb = lduw_be_phys(&address_space_memory, MACOS_TIMESCCB);
+    uint16_t timedbra = lduw_be_phys(&v1s->as, MACOS_TIMEDBRA);
+    uint16_t timesccdb = lduw_be_phys(&v1s->as, MACOS_TIMESCCB);
 
     return (timedbra == MACOS_TIMEDBRA_VALUE &&
             timesccdb == MACOS_TIMESCCB_VALUE);
@@ -931,7 +931,7 @@ static void via1_timer_calibration_hack(MOS6522Q800VIA1State *v1s, int addr,
     case 1:
         if (addr == VIA_REG_T2CL && val == 0xc) {
             /* VIA_REG_T2CL: low byte of 1ms counter */
-            if (!via1_is_toolbox_timer_calibrated()) {
+            if (!via1_is_toolbox_timer_calibrated(v1s)) {
                 v1s->timer_hack_state = 2;
             } else {
                 v1s->timer_hack_state = 0;
@@ -944,7 +944,7 @@ static void via1_timer_calibration_hack(MOS6522Q800VIA1State *v1s, int addr,
              * VIA_REG_T2CH: high byte of 1ms counter (very likely at the
              * start of SETUPTIMEK)
              */
-            if (!via1_is_toolbox_timer_calibrated()) {
+            if (!via1_is_toolbox_timer_calibrated(v1s)) {
                 v1s->timer_hack_state = 3;
             } else {
                 v1s->timer_hack_state = 0;
@@ -963,9 +963,9 @@ static void via1_timer_calibration_hack(MOS6522Q800VIA1State *v1s, int addr,
              * Update them with values obtained from a real Q800 but with
              * a x3 scaling factor which seems to work well
              */
-            stw_be_phys(&address_space_memory, MACOS_TIMEDBRA,
+            stw_be_phys(&v1s->as, MACOS_TIMEDBRA,
                         MACOS_TIMEDBRA_VALUE);
-            stw_be_phys(&address_space_memory, MACOS_TIMESCCB,
+            stw_be_phys(&v1s->as, MACOS_TIMESCCB,
                         MACOS_TIMESCCB_VALUE);
 
             v1s->timer_hack_state = 4;
@@ -1266,6 +1266,15 @@ static void mos6522_q800_via1_realize(DeviceState *dev, Error **errp)
             return;
         }
     }
+
+    address_space_init(&v1s->as, get_system_memory(), "q800-via1");
+}
+
+static void mos6522_q800_via1_unrealize(DeviceState *dev)
+{
+    MOS6522Q800VIA1State *v1s = MOS6522_Q800_VIA1(dev);
+
+    address_space_destroy(&v1s->as);
 }
 
 static void mos6522_q800_via1_init(Object *obj)
@@ -1333,6 +1342,7 @@ static void mos6522_q800_via1_class_init(ObjectClass *oc, const void *data)
     MOS6522DeviceClass *mdc = MOS6522_CLASS(oc);
 
     dc->realize = mos6522_q800_via1_realize;
+    dc->unrealize = mos6522_q800_via1_unrealize;
     resettable_class_set_parent_phases(rc, NULL, mos6522_q800_via1_reset_hold,
                                        NULL, &mdc->parent_phases);
     dc->vmsd = &vmstate_q800_via1;
