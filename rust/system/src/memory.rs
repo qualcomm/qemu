@@ -176,6 +176,54 @@ unsafe impl ObjectType for MemoryRegion {
 
 qom_isa!(MemoryRegion: Object);
 
+/// A safe wrapper around [`bindings::AddressSpace`].
+#[repr(transparent)]
+#[derive(common::Wrapper)]
+pub struct AddressSpace(Opaque<bindings::AddressSpace>);
+
+unsafe impl Send for AddressSpace {}
+unsafe impl Sync for AddressSpace {}
+
+impl AddressSpace {
+    /// Create a new, uninitialized address space.
+    ///
+    /// # Safety
+    ///
+    /// The address space must be initialized, for example with
+    /// [`init_system_memory`](Self::init_system_memory), before being used.
+    pub const unsafe fn uninit() -> Self {
+        Self(unsafe { Opaque::uninit() })
+    }
+
+    /// Initialize the address space on top of the system memory region.
+    ///
+    /// # Safety
+    ///
+    /// The address space must not be already initialized, and must not be
+    /// moved until it is destroyed with [`destroy`](Self::destroy).
+    pub unsafe fn init_system_memory(&self, name: &CStr) {
+        unsafe {
+            bindings::address_space_init(
+                self.as_mut_ptr(),
+                bindings::get_system_memory(),
+                name.as_ptr(),
+            );
+        }
+    }
+
+    /// Destroy the address space.
+    ///
+    /// # Safety
+    ///
+    /// The address space must have been initialized, and must not be used
+    /// after this call.
+    pub unsafe fn destroy(&self) {
+        unsafe {
+            bindings::address_space_destroy(self.as_mut_ptr());
+        }
+    }
+}
+
 /// A special `MemTxAttrs` constant, used to indicate that no memory
 /// attributes are specified.
 ///
