@@ -101,7 +101,7 @@ static bool get_pt_entry(CPUState *cpu, struct gpt_translation *pt,
     }
 
     index = gpt_entry(pt->gva, level, pae);
-    address_space_read(&address_space_memory, gpa + index * pte_size(pae),
+    address_space_read(cpu->as, gpa + index * pte_size(pae),
                        MEMTXATTRS_UNSPECIFIED, &pte, pte_size(pae));
 
     pt->pte[level - 1] = pte;
@@ -283,7 +283,7 @@ static MMUTranslateResult x86_write_mem_ex(CPUState *cpu, void *data, target_ulo
             return translate_res;
         }
 
-        mem_tx_res = address_space_write(&address_space_memory, gpa,
+        mem_tx_res = address_space_write(cpu->as, gpa,
                             MEMTXATTRS_UNSPECIFIED, data, copy);
 
         if (mem_tx_res == MEMTX_DECODE_ERROR) {
@@ -334,7 +334,7 @@ static MMUTranslateResult x86_read_mem_ex(CPUState *cpu, void *data, target_ulon
             x86_emul_raise_exception(env, EXCP0E_PAGE, error_code);
             return translate_res;
         }
-        mem_tx_res = address_space_read(&address_space_memory, gpa, MEMTXATTRS_UNSPECIFIED,
+        mem_tx_res = address_space_read(cpu->as, gpa, MEMTXATTRS_UNSPECIFIED,
                            data, copy);
 
         if (mem_tx_res == MEMTX_DECODE_ERROR) {
