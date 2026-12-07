@@ -249,6 +249,7 @@ struct XenPCIPassthroughState {
     MemoryRegion bar[PCI_NUM_REGIONS - 1];
     MemoryRegion rom;
 
+    AddressSpace memory_as;
     MemoryListener memory_listener;
     MemoryListener io_listener;
     bool listener_set;
