@@ -414,7 +414,7 @@ static void elroy_set_irq(void *opaque, int irq, int level)
         uint32_t ena = bit & ~old_ilr;
         s->ilr = old_ilr | bit;
         if (ena != 0) {
-            stl_be_phys(&address_space_memory, F_EXTEND(cpu_hpa), val & 63);
+            stl_be_phys(&s->irq_as, F_EXTEND(cpu_hpa), val & 63);
         }
     } else {
         s->ilr = old_ilr & ~bit;
@@ -492,6 +492,14 @@ static void elroy_pcihost_realize(DeviceState *dev, Error **errp)
     sysbus_init_mmio(sbd, &s->this_mem);
 
     qdev_init_gpio_in(dev, elroy_set_irq, ELROY_IRQS);
+    address_space_init(&s->irq_as, get_system_memory(), "elroy-irq");
+}
+
+static void elroy_pcihost_unrealize(DeviceState *dev)
+{
+    ElroyState *s = ELROY_PCI_HOST_BRIDGE(dev);
+
+    address_space_destroy(&s->irq_as);
 }
 
 static const VMStateDescription vmstate_elroy = {
@@ -520,6 +528,7 @@ static void elroy_pcihost_class_init(ObjectClass *klass, const void *data)
 
     device_class_set_legacy_reset(dc, elroy_reset);
     dc->realize = elroy_pcihost_realize;
+    dc->unrealize = elroy_pcihost_unrealize;
     dc->vmsd = &vmstate_elroy;
     dc->user_creatable = false;
 }
