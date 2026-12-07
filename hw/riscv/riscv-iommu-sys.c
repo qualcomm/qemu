@@ -142,7 +142,7 @@ static void riscv_iommu_sysdev_send_MSI(RISCVIOMMUStateSys *s,
     uint32_t msi_data = pci_get_long(table_entry + PCI_MSIX_ENTRY_DATA);
     MemTxResult result;
 
-    address_space_stl_le(&address_space_memory, msi_addr,
+    address_space_stl_le(&s->iommu.sysmem_as, msi_addr,
                          msi_data, MEMTXATTRS_UNSPECIFIED, &result);
 
     if (result == MEMTX_OK) {
