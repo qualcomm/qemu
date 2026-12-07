@@ -19,7 +19,7 @@
 #include "system/kvm.h"
 #include "system/runstate.h"
 #include "system/hw_accel.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "kvm/kvm_i386.h"
 #include "migration/vmstate.h"
 #include "hw/core/sysbus.h"
@@ -40,6 +40,8 @@ struct KVMClockState {
 
     uint64_t clock;
     bool clock_valid;
+    /* address space used to read the vCPU pvclock structure */
+    AddressSpace as;
 
     /* whether the 'clock' value was obtained in the 'paused' state */
     bool runstate_paused;
@@ -86,7 +88,8 @@ static uint64_t kvmclock_current_nsec(KVMClockState *s)
     }
 
     kvmclock_struct_pa = env->system_time_msr & ~1ULL;
-    physical_memory_read(kvmclock_struct_pa, &time, sizeof(time));
+    address_space_read(&s->as, kvmclock_struct_pa, MEMTXATTRS_UNSPECIFIED,
+                       &time, sizeof(time));
 
     assert(time.tsc_timestamp <= migration_tsc);
     delta = migration_tsc - time.tsc_timestamp;
@@ -279,6 +282,7 @@ static void kvmclock_realize(DeviceState *dev, Error **errp)
         return;
     }
 
+    address_space_init(&s->as, get_system_memory(), "kvmclock");
     kvm_update_clock(s);
 
     s->kvmclock_vcpufd_change_notifier.notify = kvmclock_set_clock;
@@ -287,6 +291,13 @@ static void kvmclock_realize(DeviceState *dev, Error **errp)
     qemu_add_vm_change_state_handler(kvmclock_vm_state_change, s);
     kvm_vcpufd_add_change_notifier(&s->kvmclock_vcpufd_change_notifier);
     kvm_vmfd_add_change_notifier(&s->kvmclock_vmfd_change_notifier);
+}
+
+static void kvmclock_unrealize(DeviceState *dev)
+{
+    KVMClockState *s = KVM_CLOCK(dev);
+
+    address_space_destroy(&s->as);
 }
 
 static const VMStateDescription kvmclock_reliable_get_clock = {
@@ -358,6 +369,7 @@ static void kvmclock_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = kvmclock_realize;
+    dc->unrealize = kvmclock_unrealize;
     dc->vmsd = &kvmclock_vmsd;
 }
 
