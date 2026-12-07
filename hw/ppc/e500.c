@@ -29,7 +29,7 @@
 #include "hw/char/serial-mm.h"
 #include "hw/pci/pci.h"
 #include "system/block-backend-io.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/system.h"
 #include "system/kvm.h"
 #include "system/reset.h"
@@ -663,7 +663,8 @@ static int ppce500_load_device_tree(PPCE500MachineState *pms,
 
 done:
     if (!dry_run) {
-        physical_memory_write(addr, fdt, fdt_size);
+        address_space_write(&pms->as, addr, MEMTXATTRS_UNSPECIFIED, fdt,
+                            fdt_size);
 
         /* Set machine->fdt for 'dumpdtb' QMP/HMP command */
         g_free(machine->fdt);
@@ -939,6 +940,8 @@ void ppce500_init(MachineState *machine)
     MemoryRegion *ccsr_addr_space;
     SysBusDevice *s;
     I2CBus *i2c;
+
+    address_space_init(&pms->as, address_space_mem, "ppce500");
 
     irqs = g_new0(IrqLines, smp_cpus);
     for (i = 0; i < smp_cpus; i++) {
