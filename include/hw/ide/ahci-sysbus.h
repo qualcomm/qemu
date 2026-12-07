@@ -17,6 +17,7 @@ struct SysbusAHCIState {
     SysBusDevice parent_obj;
 
     AHCIState ahci;
+    AddressSpace dma_as;
 };
 
 #define TYPE_ALLWINNER_AHCI "allwinner-ahci"
