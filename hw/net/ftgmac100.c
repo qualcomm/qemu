@@ -465,9 +465,10 @@ static void do_phy_ctl(FTGMAC100State *s)
     }
 }
 
-static int ftgmac100_read_bd(FTGMAC100Desc *bd, dma_addr_t addr)
+static int ftgmac100_read_bd(FTGMAC100State *s,
+                             FTGMAC100Desc *bd, dma_addr_t addr)
 {
-    if (dma_memory_read(&address_space_memory, addr,
+    if (dma_memory_read(&s->dma_as, addr,
                         bd, sizeof(*bd), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: failed to read descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -480,7 +481,8 @@ static int ftgmac100_read_bd(FTGMAC100Desc *bd, dma_addr_t addr)
     return 0;
 }
 
-static int ftgmac100_write_bd(FTGMAC100Desc *bd, dma_addr_t addr)
+static int ftgmac100_write_bd(FTGMAC100State *s,
+                              FTGMAC100Desc *bd, dma_addr_t addr)
 {
     FTGMAC100Desc lebd;
 
@@ -488,7 +490,7 @@ static int ftgmac100_write_bd(FTGMAC100Desc *bd, dma_addr_t addr)
     lebd.des1 = cpu_to_le32(bd->des1);
     lebd.des2 = cpu_to_le32(bd->des2);
     lebd.des3 = cpu_to_le32(bd->des3);
-    if (dma_memory_write(&address_space_memory, addr,
+    if (dma_memory_write(&s->dma_as, addr,
                          &lebd, sizeof(lebd), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: failed to write descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -541,7 +543,7 @@ static void ftgmac100_do_tx(FTGMAC100State *s, uint64_t tx_ring,
         FTGMAC100Desc bd;
         int len;
 
-        if (ftgmac100_read_bd(&bd, addr) ||
+        if (ftgmac100_read_bd(s, &bd, addr) ||
             ((bd.des0 & FTGMAC100_TXDES0_TXDMA_OWN) == 0)) {
             /* Run out of descriptors to transmit.  */
             s->isr |= FTGMAC100_INT_NO_NPTXBUF;
@@ -578,7 +580,7 @@ static void ftgmac100_do_tx(FTGMAC100State *s, uint64_t tx_ring,
             buf_addr = deposit64(buf_addr, 32, 32,
                                  FTGMAC100_TXDES2_TXBUF_BADR_HI(bd.des2));
         }
-        if (dma_memory_read(&address_space_memory, buf_addr,
+        if (dma_memory_read(&s->dma_as, buf_addr,
                             ptr, len, MEMTXATTRS_UNSPECIFIED)) {
             qemu_log_mask(LOG_GUEST_ERROR, "%s: failed to read packet @ 0x%x\n",
                           __func__, bd.des3);
@@ -624,7 +626,7 @@ static void ftgmac100_do_tx(FTGMAC100State *s, uint64_t tx_ring,
         bd.des0 &= ~FTGMAC100_TXDES0_TXDMA_OWN;
 
         /* Write back the modified descriptor.  */
-        if (ftgmac100_write_bd(&bd, addr)) {
+        if (ftgmac100_write_bd(s, &bd, addr)) {
             s->isr |= FTGMAC100_INT_AHB_ERR;
             break;
         }
@@ -651,7 +653,7 @@ static bool ftgmac100_can_receive(NetClientState *nc)
         return false;
     }
 
-    if (ftgmac100_read_bd(&bd, s->rx_descriptor)) {
+    if (ftgmac100_read_bd(s, &bd, s->rx_descriptor)) {
         return false;
     }
     return !(bd.des0 & FTGMAC100_RXDES0_RXPKT_RDY);
@@ -1083,7 +1085,7 @@ static ssize_t ftgmac100_receive(NetClientState *nc, const uint8_t *buf,
             return -1;
         }
 
-        if (ftgmac100_read_bd(&bd, addr) ||
+        if (ftgmac100_read_bd(s, &bd, addr) ||
             (bd.des0 & FTGMAC100_RXDES0_RXPKT_RDY)) {
             /* No descriptors available.  Bail out.  */
             qemu_log_mask(LOG_GUEST_ERROR, "%s: Lost end of frame\n",
@@ -1109,23 +1111,23 @@ static ssize_t ftgmac100_receive(NetClientState *nc, const uint8_t *buf,
             bd.des1 = lduw_be_p(buf + 14) | FTGMAC100_RXDES1_VLANTAG_AVAIL;
 
             if (s->maccr & FTGMAC100_MACCR_RM_VLAN) {
-                dma_memory_write(&address_space_memory, buf_addr, buf, 12,
+                dma_memory_write(&s->dma_as, buf_addr, buf, 12,
                                  MEMTXATTRS_UNSPECIFIED);
-                dma_memory_write(&address_space_memory, buf_addr + 12,
+                dma_memory_write(&s->dma_as, buf_addr + 12,
                                  buf + 16, buf_len - 16,
                                  MEMTXATTRS_UNSPECIFIED);
             } else {
-                dma_memory_write(&address_space_memory, buf_addr, buf,
+                dma_memory_write(&s->dma_as, buf_addr, buf,
                                  buf_len, MEMTXATTRS_UNSPECIFIED);
             }
         } else {
             bd.des1 = 0;
-            dma_memory_write(&address_space_memory, buf_addr, buf, buf_len,
+            dma_memory_write(&s->dma_as, buf_addr, buf, buf_len,
                              MEMTXATTRS_UNSPECIFIED);
         }
         buf += buf_len;
         if (size < 4) {
-            dma_memory_write(&address_space_memory, buf_addr + buf_len,
+            dma_memory_write(&s->dma_as, buf_addr + buf_len,
                              crc_ptr, 4 - size, MEMTXATTRS_UNSPECIFIED);
             crc_ptr += 4 - size;
         }
@@ -1137,7 +1139,7 @@ static ssize_t ftgmac100_receive(NetClientState *nc, const uint8_t *buf,
             bd.des0 |= flags | FTGMAC100_RXDES0_LRS;
             s->isr |= FTGMAC100_INT_RPKT_BUF;
         }
-        if (ftgmac100_write_bd(&bd, addr)) {
+        if (ftgmac100_write_bd(s, &bd, addr)) {
             s->isr |= FTGMAC100_INT_AHB_ERR;
             break;
         }
@@ -1222,6 +1224,14 @@ static void ftgmac100_realize(DeviceState *dev, Error **errp)
                           object_get_typename(OBJECT(dev)), dev->id,
                           &dev->mem_reentrancy_guard, s);
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
+    address_space_init(&s->dma_as, get_system_memory(), "ftgmac100");
+}
+
+static void ftgmac100_unrealize(DeviceState *dev)
+{
+    FTGMAC100State *s = FTGMAC100(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static const VMStateDescription vmstate_ftgmac100 = {
@@ -1276,6 +1286,7 @@ static void ftgmac100_class_init(ObjectClass *klass, const void *data)
     device_class_set_props(dc, ftgmac100_properties);
     set_bit(DEVICE_CATEGORY_NETWORK, dc->categories);
     dc->realize = ftgmac100_realize;
+    dc->unrealize = ftgmac100_unrealize;
     dc->desc = "Faraday FTGMAC100 Gigabit Ethernet emulation";
 }
 
