@@ -36,7 +36,7 @@ static void k230_decomp_gzip_set_output(K230DecompGzipState *s, int line,
 static bool k230_decomp_gzip_read_mem(K230DecompGzipState *s, hwaddr addr,
                                       void *buf, size_t len)
 {
-    MemTxResult ret = address_space_read(&address_space_memory,
+    MemTxResult ret = address_space_read(&s->dma_as,
                                          s->sram_base + addr,
                                          MEMTXATTRS_UNSPECIFIED, buf, len);
 
@@ -46,7 +46,7 @@ static bool k230_decomp_gzip_read_mem(K230DecompGzipState *s, hwaddr addr,
 static bool k230_decomp_gzip_write_mem(K230DecompGzipState *s, hwaddr addr,
                                        const void *buf, size_t len)
 {
-    return address_space_write(&address_space_memory, s->sram_base + addr,
+    return address_space_write(&s->dma_as, s->sram_base + addr,
                                MEMTXATTRS_UNSPECIFIED, buf, len) == MEMTX_OK;
 }
 
@@ -478,6 +478,14 @@ static void k230_decomp_gzip_realize(DeviceState *dev, Error **errp)
                       K230_DECOMP_GZIP_NUM_GPIOS_IN);
     qdev_init_gpio_out(dev, s->signal_out,
                        K230_DECOMP_GZIP_NUM_GPIOS_OUT);
+    address_space_init(&s->dma_as, get_system_memory(), "k230-decomp-gzip");
+}
+
+static void k230_decomp_gzip_unrealize(DeviceState *dev)
+{
+    K230DecompGzipState *s = K230_DECOMP_GZIP(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static const Property k230_decomp_gzip_properties[] = {
@@ -490,6 +498,7 @@ static void k230_decomp_gzip_class_init(ObjectClass *oc, const void *data)
     ResettableClass *rc = RESETTABLE_CLASS(oc);
 
     dc->realize = k230_decomp_gzip_realize;
+    dc->unrealize = k230_decomp_gzip_unrealize;
     rc->phases.hold = k230_decomp_gzip_reset_hold;
     device_class_set_props(dc, k230_decomp_gzip_properties);
     dc->vmsd = &vmstate_k230_decomp_gzip;
