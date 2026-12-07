@@ -192,6 +192,7 @@ static void pegasos_init(MachineState *machine)
     }
     if (!machine->firmware && !pm->vof) {
         pm->vof = g_malloc0(sizeof(*pm->vof));
+        pm->vof->as = &pm->as;
     }
     prom_addr = PROM_ADDR;
     if (pm->type == PEGASOS1) {
