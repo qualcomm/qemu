@@ -52,12 +52,14 @@ struct HppaMachineState {
 
 #define HPA_POWER_BUTTON        (FIRMWARE_END - 0x10)
 static hwaddr soft_power_reg;
+/* address space used to access the soft power register, never destroyed */
+static AddressSpace soft_power_as;
 
 static void hppa_powerdown_req(Notifier *n, void *opaque)
 {
     uint32_t val;
 
-    val = ldl_be_phys(&address_space_memory, soft_power_reg);
+    val = ldl_be_phys(&soft_power_as, soft_power_reg);
     if ((val >> 8) == 0) {
         /* immediately shut down when under hardware control */
         qemu_system_shutdown_request(SHUTDOWN_CAUSE_GUEST_SHUTDOWN);
@@ -66,7 +68,7 @@ static void hppa_powerdown_req(Notifier *n, void *opaque)
 
     /* clear bit 31 to indicate that the power switch was pressed. */
     val &= ~1;
-    stl_be_phys(&address_space_memory, soft_power_reg, val);
+    stl_be_phys(&soft_power_as, soft_power_reg, val);
 }
 
 static Notifier hppa_system_powerdown_notifier = {
@@ -313,6 +315,7 @@ static TranslateFn *machine_HP_common_init_cpus(MachineState *machine,
     }
 
     soft_power_reg = translate(NULL, HPA_POWER_BUTTON);
+    address_space_init(&soft_power_as, get_system_memory(), "soft-power");
 
     for (unsigned int i = 0; i < smp_cpus; i++) {
         g_autofree char *name = g_strdup_printf("cpu%u-io-eir", i);
