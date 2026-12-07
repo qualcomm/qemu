@@ -358,7 +358,9 @@ static void pnv_occ_realize(DeviceState *dev, Error **errp)
 
     assert(homer);
 
+    address_space_init(&occ->as, get_system_memory(), "pnv-occ");
     if (!occ_init_homer_memory(occ, errp)) {
+        address_space_destroy(&occ->as);
         return;
     }
 
@@ -380,6 +382,13 @@ static void pnv_occ_realize(DeviceState *dev, Error **errp)
     timer_mod(&occ->state_machine_timer, OCC_POLL_MS);
 }
 
+static void pnv_occ_unrealize(DeviceState *dev)
+{
+    PnvOCC *occ = PNV_OCC(dev);
+
+    address_space_destroy(&occ->as);
+}
+
 static const Property pnv_occ_properties[] = {
     DEFINE_PROP_LINK("homer", PnvOCC, homer, TYPE_PNV_HOMER, PnvHomer *),
 };
@@ -389,6 +398,7 @@ static void pnv_occ_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = pnv_occ_realize;
+    dc->unrealize = pnv_occ_unrealize;
     device_class_set_props(dc, pnv_occ_properties);
     dc->user_creatable = false;
 }
@@ -701,7 +711,7 @@ static bool occ_write_static_data(PnvOCC *occ,
     hwaddr static_addr = homer->base + poc->opal_shared_memory_offset;
     MemTxResult ret;
 
-    ret = address_space_write(&address_space_memory, static_addr,
+    ret = address_space_write(&occ->as, static_addr,
                              MEMTXATTRS_UNSPECIFIED, static_data,
                              sizeof(*static_data));
     if (ret != MEMTX_OK) {
@@ -722,7 +732,7 @@ static bool occ_read_dynamic_data(PnvOCC *occ,
     hwaddr dynamic_addr = static_addr + OPAL_DYNAMIC_DATA_OFFSET;
     MemTxResult ret;
 
-    ret = address_space_read(&address_space_memory, dynamic_addr,
+    ret = address_space_read(&occ->as, dynamic_addr,
                              MEMTXATTRS_UNSPECIFIED, dynamic_data,
                              sizeof(*dynamic_data));
     if (ret != MEMTX_OK) {
@@ -743,7 +753,7 @@ static bool occ_write_dynamic_data(PnvOCC *occ,
     hwaddr dynamic_addr = static_addr + OPAL_DYNAMIC_DATA_OFFSET;
     MemTxResult ret;
 
-    ret = address_space_write(&address_space_memory, dynamic_addr,
+    ret = address_space_write(&occ->as, dynamic_addr,
                              MEMTXATTRS_UNSPECIFIED, dynamic_data,
                              sizeof(*dynamic_data));
     if (ret != MEMTX_OK) {
