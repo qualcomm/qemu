@@ -83,7 +83,8 @@ void virtio_bus_device_plugged(VirtIODevice *vdev, Error **errp)
         return;
     }
 
-    vdev->dma_as = &address_space_memory;
+    address_space_init(&vdev->sysmem_as, get_system_memory(), "virtio");
+    vdev->dma_as = &vdev->sysmem_as;
     if (has_iommu) {
         vdev_has_iommu = virtio_host_has_feature(vdev, VIRTIO_F_IOMMU_PLATFORM);
         /*
@@ -98,6 +99,7 @@ void virtio_bus_device_plugged(VirtIODevice *vdev, Error **errp)
                 !address_space_is_system_memory(vdev->dma_as)) {
                 error_setg(errp,
                        "iommu_platform=true is not supported by the device");
+                address_space_destroy(&vdev->sysmem_as);
                 return;
             }
         }
@@ -129,6 +131,7 @@ void virtio_bus_device_unplugged(VirtIODevice *vdev)
         if (klass->device_unplugged != NULL) {
             klass->device_unplugged(qbus->parent);
         }
+        address_space_destroy(&vdev->sysmem_as);
     }
 }
 

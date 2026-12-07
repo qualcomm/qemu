@@ -201,6 +201,8 @@ struct VirtIODevice
      */
     bool use_guest_notifier_mask;
     AddressSpace *dma_as;
+    /* untranslated view of system memory, default DMA address space */
+    AddressSpace sysmem_as;
     QLIST_HEAD(, VirtQueue) *vector_queues;
     QTAILQ_ENTRY(VirtIODevice) next;
     /**
