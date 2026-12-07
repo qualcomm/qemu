@@ -99,6 +99,8 @@ struct IOAPICCommonClass {
 struct IOAPICCommonState {
     SysBusDevice busdev;
     MemoryRegion io_memory;
+    /* address space used to send MSIs when no IOMMU is present */
+    AddressSpace msi_as;
     uint8_t id;
     uint8_t ioregsel;
     uint32_t irr;
