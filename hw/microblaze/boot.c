@@ -32,7 +32,6 @@
 #include "qemu/error-report.h"
 #include "qemu/guest-random.h"
 #include "system/device_tree.h"
-#include "system/physmem.h"
 #include "system/reset.h"
 #include "exec/cpu-common.h"
 #include "hw/core/boards.h"
@@ -69,7 +68,7 @@ static void main_cpu_reset(void *opaque)
     }
 }
 
-static int microblaze_load_dtb(hwaddr addr,
+static int microblaze_load_dtb(AddressSpace *as, hwaddr addr,
                                uint32_t ramsize,
                                uint32_t initrd_start,
                                uint32_t initrd_end,
@@ -107,7 +106,7 @@ static int microblaze_load_dtb(hwaddr addr,
                               initrd_end);
     }
 
-    physical_memory_write(addr, fdt, fdt_size);
+    address_space_write(as, addr, MEMTXATTRS_UNSPECIFIED, fdt, fdt_size);
     g_free(fdt);
     return fdt_size;
 }
@@ -210,7 +209,7 @@ void microblaze_load_kernel(MicroBlazeCPU *cpu, bool is_little_endian,
         }
         /* Provide a device-tree.  */
         boot_info.fdt = boot_info.cmdline + 4096;
-        microblaze_load_dtb(boot_info.fdt, ramsize,
+        microblaze_load_dtb(CPU(cpu)->as, boot_info.fdt, ramsize,
                             boot_info.initrd_start,
                             boot_info.initrd_end,
                             kernel_cmdline,
