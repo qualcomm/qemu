@@ -99,7 +99,14 @@ static MemoryRegion *system_memory;
 static MemoryRegion *system_io;
 
 AddressSpace address_space_io;
-AddressSpace address_space_memory;
+
+/*
+ * Private address space rooted at system memory. It is not meant to be
+ * used to access memory: initiators must create their own address space.
+ * It only guarantees that system memory is always rendered, so that
+ * memory_region_find() works on it, even when no initiator uses it.
+ */
+static AddressSpace system_memory_as;
 
 static MemoryRegion io_mem_unassigned;
 
@@ -3111,7 +3118,7 @@ static void memory_map_init(void)
     system_memory = g_malloc(sizeof(*system_memory));
 
     memory_region_init(system_memory, NULL, "system", UINT64_MAX);
-    address_space_init(&address_space_memory, system_memory, "memory");
+    address_space_init(&system_memory_as, system_memory, "memory");
 
     system_io = g_malloc(sizeof(*system_io));
     memory_region_init_io(system_io, NULL, &unassigned_io_ops, NULL, "io",
