@@ -21,7 +21,7 @@
 #include "hw/ide/pci.h"
 #include "hw/i2c/smbus_eeprom.h"
 #include "hw/core/qdev-properties.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "system/runstate.h"
 #include "system/qtest.h"
@@ -33,7 +33,6 @@
 #include "qemu/error-report.h"
 #include "system/kvm.h"
 #include "kvm_ppc.h"
-#include "system/address-spaces.h"
 #include "qom/qom-qobject.h"
 #include "qobject/qdict.h"
 #include "trace.h"
@@ -79,6 +78,8 @@ struct PegasosMachineState {
     qemu_irq mv_pirq[PCI_NUM_PINS];
     qemu_irq via_pirq[PCI_NUM_PINS];
     Vof *vof;
+    /* address space used by the machine to access memory */
+    AddressSpace as;
     uint64_t kernel_addr;
     uint64_t kernel_entry;
     uint64_t kernel_size;
@@ -161,6 +162,8 @@ static void pegasos_init(MachineState *machine)
     ssize_t sz;
     int devfn;
     uint8_t *spd_data;
+
+    address_space_init(&pm->as, get_system_memory(), "pegasos");
 
     /* init CPU */
     pm->cpu = POWERPC_CPU(cpu_create(machine->cpu_type));
@@ -313,24 +316,26 @@ static void pegasos_init(MachineState *machine)
     }
 }
 
-static void pegasos_superio_write(uint8_t addr, uint8_t val)
+static void pegasos_superio_write(PegasosMachineState *pm,
+                                  uint8_t addr, uint8_t val)
 {
-    physical_memory_write(0xfe0003f0, &addr, 1);
-    physical_memory_write(0xfe0003f1, &val, 1);
+    address_space_write(&pm->as, 0xfe0003f0, MEMTXATTRS_UNSPECIFIED, &addr, 1);
+    address_space_write(&pm->as, 0xfe0003f1, MEMTXATTRS_UNSPECIFIED, &val, 1);
 }
 
 static void pegasos1_pci_config_write(PegasosMachineState *pm, int bus,
                                       uint32_t addr, uint32_t len, uint32_t val)
 {
     addr |= BIT(31);
-    physical_memory_write(0xfec00cf8, &addr, 4);
-    physical_memory_write(0xfee00cfc, &val, len);
+    address_space_write(&pm->as, 0xfec00cf8, MEMTXATTRS_UNSPECIFIED, &addr, 4);
+    address_space_write(&pm->as, 0xfee00cfc, MEMTXATTRS_UNSPECIFIED, &val, len);
 }
 
 static void pegasos1_chipset_reset(PegasosMachineState *pm)
 {
     uint8_t elcr = 0x2e;
-    physical_memory_write(0xfe0004d1, &elcr, sizeof(elcr));
+    address_space_write(&pm->as, 0xfe0004d1, MEMTXATTRS_UNSPECIFIED, &elcr,
+                        sizeof(elcr));
 
     pegasos1_pci_config_write(pm, 0, PCI_COMMAND, 2, PCI_COMMAND_IO |
                               PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER);
@@ -339,10 +344,10 @@ static void pegasos1_chipset_reset(PegasosMachineState *pm)
                               PCI_INTERRUPT_LINE, 2, 0x9);
     pegasos1_pci_config_write(pm, 0, (PCI_DEVFN(7, 0) << 8) |
                               0x50, 1, 0x6);
-    pegasos_superio_write(0xf4, 0xbe);
-    pegasos_superio_write(0xf6, 0xef);
-    pegasos_superio_write(0xf7, 0xfc);
-    pegasos_superio_write(0xf2, 0x14);
+    pegasos_superio_write(pm, 0xf4, 0xbe);
+    pegasos_superio_write(pm, 0xf6, 0xef);
+    pegasos_superio_write(pm, 0xf7, 0xfc);
+    pegasos_superio_write(pm, 0xf2, 0x14);
     pegasos1_pci_config_write(pm, 0, (PCI_DEVFN(7, 0) << 8) |
                               0x51, 1, 0x3d);
     pegasos1_pci_config_write(pm, 0, (PCI_DEVFN(7, 0) << 8) |
@@ -448,10 +453,10 @@ static void pegasos2_chipset_reset(PegasosMachineState *pm)
                               PCI_INTERRUPT_LINE, 2, 0x9);
     pegasos2_pci_config_write(pm, 1, (PCI_DEVFN(12, 0) << 8) |
                               0x50, 1, 0x6);
-    pegasos_superio_write(0xf4, 0xbe);
-    pegasos_superio_write(0xf6, 0xef);
-    pegasos_superio_write(0xf7, 0xfc);
-    pegasos_superio_write(0xf2, 0x14);
+    pegasos_superio_write(pm, 0xf4, 0xbe);
+    pegasos_superio_write(pm, 0xf6, 0xef);
+    pegasos_superio_write(pm, 0xf7, 0xfc);
+    pegasos_superio_write(pm, 0xf2, 0x14);
     pegasos2_pci_config_write(pm, 1, (PCI_DEVFN(12, 0) << 8) |
                               0x50, 1, 0x2);
     pegasos2_pci_config_write(pm, 1, (PCI_DEVFN(12, 0) << 8) |
