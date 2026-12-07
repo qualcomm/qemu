@@ -35,6 +35,8 @@ static void remote_machine_init(MachineState *machine)
     system_memory = get_system_memory();
     system_io = get_system_io();
 
+    address_space_init(&s->as, system_memory, "remote");
+
     pci_memory = g_new(MemoryRegion, 1);
     memory_region_init(pci_memory, NULL, "pci", UINT64_MAX);
 
