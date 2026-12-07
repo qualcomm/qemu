@@ -91,7 +91,7 @@ int mshv_guest_mem_read(uint64_t gpa, uint8_t *data, uintptr_t size,
         trace_mshv_mem_read(gpa, size);
     }
 
-    ret = address_space_rw(&address_space_memory, gpa, memattr, (void *)data,
+    ret = address_space_rw(&mshv_state->memory_as, gpa, memattr, (void *)data,
                            size, false);
     if (ret == MEMTX_OK) {
         return 0;
@@ -112,7 +112,7 @@ int mshv_guest_mem_write(uint64_t gpa, const uint8_t *data, uintptr_t size,
     MemTxAttrs memattr = { .secure = is_secure_mode };
 
     trace_mshv_mem_write(gpa, size);
-    ret = address_space_rw(&address_space_memory, gpa, memattr, (void *)data,
+    ret = address_space_rw(&mshv_state->memory_as, gpa, memattr, (void *)data,
                            size, true);
     if (ret == MEMTX_OK) {
         return 0;
@@ -409,7 +409,7 @@ void mshv_log_global_stop(MemoryListener *listener)
 {
     int err = 0;
     /* MSHV requires all dirty bits to be set before disabling tracking. */
-    FlatView *fv = address_space_to_flatview(&address_space_memory);
+    FlatView *fv = address_space_to_flatview(&mshv_state->memory_as);
     flatview_for_each_range(fv, set_dirty_bits_cb, &err);
 
     if (err < 0) {
