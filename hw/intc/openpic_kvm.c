@@ -46,6 +46,7 @@ struct KVMOpenPICState {
 
     MemoryRegion mem;
     MemoryListener mem_listener;
+    AddressSpace mem_listener_as;
     uint32_t fd;
     uint32_t model;
     hwaddr mapped;
@@ -295,7 +296,9 @@ static void kvm_openpic_realize(DeviceState *dev, Error **errp)
     opp->mem_listener.region_add = kvm_openpic_region_add;
     opp->mem_listener.region_del = kvm_openpic_region_del;
     opp->mem_listener.name = "openpic-kvm";
-    memory_listener_register(&opp->mem_listener, &address_space_memory);
+    address_space_init(&opp->mem_listener_as, get_system_memory(),
+                       "openpic-kvm");
+    memory_listener_register(&opp->mem_listener, &opp->mem_listener_as);
     opp->vmfd_change_notifier.notify =
         kvm_openpic_handle_vmfd_change;
     kvm_vmfd_add_change_notifier(&opp->vmfd_change_notifier);
@@ -317,6 +320,14 @@ static void kvm_openpic_realize(DeviceState *dev, Error **errp)
     kvm_irqchip_commit_routes(s);
 }
 
+static void kvm_openpic_unrealize(DeviceState *dev)
+{
+    KVMOpenPICState *opp = KVM_OPENPIC(dev);
+
+    memory_listener_unregister(&opp->mem_listener);
+    address_space_destroy(&opp->mem_listener_as);
+}
+
 int kvm_openpic_connect_vcpu(DeviceState *d, CPUState *cs)
 {
     KVMOpenPICState *opp = KVM_OPENPIC(d);
@@ -335,6 +346,7 @@ static void kvm_openpic_class_init(ObjectClass *oc, const void *data)
     DeviceClass *dc = DEVICE_CLASS(oc);
 
     dc->realize = kvm_openpic_realize;
+    dc->unrealize = kvm_openpic_unrealize;
     device_class_set_props(dc, kvm_openpic_properties);
     device_class_set_legacy_reset(dc, kvm_openpic_reset);
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
