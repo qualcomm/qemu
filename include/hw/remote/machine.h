@@ -23,6 +23,9 @@ struct RemoteMachineState {
     RemotePCIHost *host;
     RemoteIOHubState iohub;
 
+    /* address space used to access proxied device BARs */
+    AddressSpace as;
+
     bool vfio_user;
 
     bool auto_shutdown;
