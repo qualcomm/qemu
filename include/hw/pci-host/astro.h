@@ -59,6 +59,8 @@ struct ElroyState {
     uint32_t ilr;
 
     MemoryRegion this_mem;
+    /* address space used to signal interrupts to the CPU */
+    AddressSpace irq_as;
 
     MemoryRegion pci_mmio;
     MemoryRegion pci_io;
