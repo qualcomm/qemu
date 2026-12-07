@@ -12,6 +12,7 @@
 #include "exec/cpu-defs.h"
 
 typedef struct Vof {
+    AddressSpace *as; /* used to access memory, set by the machine */
     uint64_t top_addr; /* copied from rma_size */
     GArray *claimed; /* array of SpaprOfClaimed */
     uint64_t claimed_base;
@@ -53,12 +54,10 @@ struct VofMachineIfClass {
  */
 #define VOF_STACK_SIZE       0x8000
 
-#define VOF_MEM_READ(pa, buf, size) \
-    address_space_read(&address_space_memory, \
-    (pa), MEMTXATTRS_UNSPECIFIED, (buf), (size))
-#define VOF_MEM_WRITE(pa, buf, size) \
-    address_space_write(&address_space_memory, \
-    (pa), MEMTXATTRS_UNSPECIFIED, (buf), (size))
+#define VOF_MEM_READ(as, pa, buf, size) \
+    address_space_read((as), (pa), MEMTXATTRS_UNSPECIFIED, (buf), (size))
+#define VOF_MEM_WRITE(as, pa, buf, size) \
+    address_space_write((as), (pa), MEMTXATTRS_UNSPECIFIED, (buf), (size))
 
 #define PROM_ERROR          (~0U)
 
