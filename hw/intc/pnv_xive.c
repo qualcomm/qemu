@@ -1875,7 +1875,7 @@ void pnv_xive_pic_print_info(PnvXive *xive, GString *buf)
     g_string_append_printf(buf, "XIVE[%x] #%d ENDT\n", chip_id, blk);
     i = 0;
     while (!xive_router_get_end(xrtr, blk, i, &end)) {
-        xive_end_pic_print_info(&end, i++, buf);
+        xive_end_pic_print_info(&xrtr->as, &end, i++, buf);
     }
 
     g_string_append_printf(buf, "XIVE[%x] #%d END Escalation EAT\n",
