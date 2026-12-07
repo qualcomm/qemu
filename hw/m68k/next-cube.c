@@ -14,7 +14,7 @@
 #include "exec/hwaddr.h"
 #include "exec/cpu-common.h"
 #include "exec/cpu-interrupt.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/system.h"
 #include "system/qtest.h"
 #include "hw/core/irq.h"
@@ -146,6 +146,7 @@ struct NeXTState {
     MemoryRegion bmapm2;
 
     next_dma dma[10];
+    AddressSpace dma_as;
 };
 
 /* Thanks to NeXT forums for this */
@@ -587,7 +588,8 @@ static void nextdma_write(void *opaque, uint8_t *buf, int size, int type)
         base_addr = next_state->dma[type].next_initbuf;
     }
 
-    physical_memory_write(base_addr, buf, size);
+    address_space_write(&next_state->dma_as, base_addr, MEMTXATTRS_UNSPECIFIED,
+                        buf, size);
 
     next_state->dma[type].next_initbuf = 0;
 
@@ -1260,6 +1262,8 @@ static void next_cube_init(MachineState *machine)
     MemoryRegion *sysmem = get_system_memory();
     const char *bios_name = machine->firmware ?: ROM_FILE;
     DeviceState *pcdev;
+
+    address_space_init(&m->dma_as, sysmem, "next-dma");
 
     /* Initialize the cpu core */
     cpu = M68K_CPU(cpu_create(machine->cpu_type));
