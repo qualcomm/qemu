@@ -14,6 +14,7 @@
 
 typedef struct ProxyMemoryListener {
     MemoryListener listener;
+    AddressSpace *as;
 
     int n_mr_sections;
     MemoryRegionSection *mr_sections;
