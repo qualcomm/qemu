@@ -180,7 +180,8 @@ static void lasi_ncr710_realize(DeviceState *dev, Error **errp)
 
     scsi_bus_init(&s->ncr710.bus, sizeof(s->ncr710.bus), dev,
                   &lasi_ncr710_scsi_info);
-    s->ncr710.as = &address_space_memory;
+    address_space_init(&s->dma_as, get_system_memory(), "lasi-ncr710");
+    s->ncr710.as = &s->dma_as;
     s->ncr710.irq = s->lasi_irq;
     QTAILQ_INIT(&s->ncr710.queue);
 
@@ -208,6 +209,7 @@ static void lasi_ncr710_unrealize(DeviceState *dev)
 
     timer_free(s->ncr710.scripts_timer);
     s->ncr710.scripts_timer = NULL;
+    address_space_destroy(&s->dma_as);
 }
 
 void lasi_ncr710_handle_legacy_cmdline(DeviceState *lasi_dev)
