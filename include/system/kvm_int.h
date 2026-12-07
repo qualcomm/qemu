@@ -145,6 +145,8 @@ struct KVMState
     unsigned long *used_gsi_bitmap;
     unsigned int gsi_count;
 #endif
+    /* address space tracked by memory_listener, and used for MMIO exits */
+    AddressSpace memory_as;
     KVMMemoryListener memory_listener;
     QLIST_HEAD(, KVMParkedVcpu) kvm_parked_vcpus;
 

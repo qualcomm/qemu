@@ -2889,7 +2889,7 @@ static int kvm_reset_vmfd(MachineState *ms)
     assert(!err);
 
     /* these can be only called after ram_block_rebind() */
-    memory_listener_register(&kml->listener, &address_space_memory);
+    memory_listener_register(&kml->listener, &kvm_state->memory_as);
     memory_listener_register(&kvm_io_listener, &address_space_io);
 
     /*
@@ -3097,8 +3097,9 @@ static int kvm_init(AccelState *as, MachineState *ms)
     s->memory_listener.listener.coalesced_io_add = kvm_coalesce_mmio_region;
     s->memory_listener.listener.coalesced_io_del = kvm_uncoalesce_mmio_region;
 
+    address_space_init(&s->memory_as, get_system_memory(), "kvm-memory");
     kvm_memory_listener_register(s, &s->memory_listener,
-                                 &address_space_memory, 0, "kvm-memory");
+                                 &s->memory_as, 0, "kvm-memory");
     memory_listener_register(&kvm_io_listener,
                              &address_space_io);
 
@@ -3197,7 +3198,7 @@ void kvm_flush_coalesced_mmio_buffer(void)
                 warn_report("coalesced MMIO entry has invalid len %u",
                             ent->len);
             } else {
-                as = ent->pio == 1 ? &address_space_io : &address_space_memory;
+                as = ent->pio == 1 ? &address_space_io : &s->memory_as;
                 address_space_write(as, ent->phys_addr, MEMTXATTRS_UNSPECIFIED,
                                     ent->data, ent->len);
             }
@@ -3544,7 +3545,7 @@ int kvm_cpu_exec(CPUState *cpu)
             break;
         case KVM_EXIT_MMIO:
             /* Called outside BQL */
-            address_space_rw(&address_space_memory,
+            address_space_rw(&kvm_state->memory_as,
                              run->mmio.phys_addr, attrs,
                              run->mmio.data,
                              run->mmio.len,
