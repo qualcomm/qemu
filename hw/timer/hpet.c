@@ -74,6 +74,7 @@ struct HPETState {
 
     QemuMutex lock;
     MemoryRegion iomem;
+    AddressSpace as;
     uint64_t hpet_offset;
     QemuSeqLock state_version;
     qemu_irq irqs[HPET_NUM_IRQ_ROUTES];
@@ -218,7 +219,7 @@ static void update_irq(struct HPETTimer *timer, int set)
 
     if (set && timer_enabled(timer) && hpet_enabled(s)) {
         if (timer_fsb_route(timer)) {
-            address_space_stl_le(&address_space_memory, timer->fsb >> 32,
+            address_space_stl_le(&s->as, timer->fsb >> 32,
                                  timer->fsb & 0xffffffff, MEMTXATTRS_UNSPECIFIED,
                                  NULL);
         } else if (timer->config & HPET_TN_TYPE_LEVEL) {
@@ -757,6 +758,14 @@ static void hpet_realize(DeviceState *dev, Error **errp)
 
     qdev_init_gpio_in(dev, hpet_handle_legacy_irq, 2);
     qdev_init_gpio_out(dev, &s->pit_enabled, 1);
+    address_space_init(&s->as, get_system_memory(), "hpet");
+}
+
+static void hpet_unrealize(DeviceState *dev)
+{
+    HPETState *s = HPET(dev);
+
+    address_space_destroy(&s->as);
 }
 
 static const Property hpet_device_properties[] = {
@@ -770,6 +779,7 @@ static void hpet_device_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = hpet_realize;
+    dc->unrealize = hpet_unrealize;
     device_class_set_legacy_reset(dc, hpet_reset);
     dc->vmsd = &vmstate_hpet;
     device_class_set_props(dc, hpet_device_properties);
