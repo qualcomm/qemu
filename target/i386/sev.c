@@ -2504,16 +2504,19 @@ static bool sev_build_kernel_loader_hashes(SevCommonState *sev_common,
     PaddedSevHashTable *padded_ht;
     hwaddr mapped_len = sizeof(*padded_ht);
     MemTxAttrs attrs = { 0 };
+    AddressSpace *as;
     bool ret = true;
 
     /*
      * Populate the hashes table in the guest's memory at the OVMF-designated
      * area for the SEV hashes table
      */
-    padded_ht = address_space_map(&address_space_memory, area->base,
-                                  &mapped_len, true, attrs);
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "sev-hashes");
+    padded_ht = address_space_map(as, area->base, &mapped_len, true, attrs);
     if (!padded_ht || mapped_len != sizeof(*padded_ht)) {
         error_setg(errp, "SEV: cannot map hashes table guest memory area");
+        address_space_destroy_free(as);
         return false;
     }
 
@@ -2526,8 +2529,8 @@ static bool sev_build_kernel_loader_hashes(SevCommonState *sev_common,
         ret = false;
     }
 
-    address_space_unmap(&address_space_memory, padded_ht,
-                        mapped_len, true, mapped_len);
+    address_space_unmap(as, padded_ht, mapped_len, true, mapped_len);
+    address_space_destroy_free(as);
 
     return ret;
 }
