@@ -124,10 +124,21 @@ void libqemu_arm_nvic_add_cpu_link(Object *obj)
 
 uint64_t libqemu_cpu_arm_get_exclusive_addr(const Object *obj)
 {
-    const ARMCPU *cpu = ARM_CPU(obj);
+    static __thread bool translating;
+    ARMCPU *cpu = ARM_CPU(obj);
     const CPUARMState *env = &cpu->env;
+    TranslateForDebugResult result;
+    bool ok;
 
-    return env->exclusive_addr;
+    if (env->exclusive_addr == UINT64_MAX || translating) {
+        return UINT64_MAX;
+    }
+
+    translating = true;
+    ok = cpu_translate_for_debug(CPU(cpu), env->exclusive_addr, &result);
+    translating = false;
+
+    return ok ? result.physaddr : UINT64_MAX;
 }
 
 uint64_t libqemu_cpu_arm_get_exclusive_val(const Object *obj)
