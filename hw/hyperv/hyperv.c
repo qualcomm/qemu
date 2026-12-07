@@ -17,7 +17,6 @@
 #include "exec/cpu-common.h"
 #include "linux/kvm.h"
 #include "system/kvm.h"
-#include "system/physmem.h"
 #include "qemu/bitops.h"
 #include "qemu/error-report.h"
 #include "qemu/lockable.h"
@@ -606,7 +605,7 @@ int hyperv_set_msg_handler(uint32_t conn_id, HvMsgHandler handler, void *data)
     return ret;
 }
 
-uint16_t hyperv_hcall_post_message(uint64_t param, bool fast)
+uint16_t hyperv_hcall_post_message(CPUState *cs, uint64_t param, bool fast)
 {
     uint16_t ret;
     hwaddr len;
@@ -621,7 +620,7 @@ uint16_t hyperv_hcall_post_message(uint64_t param, bool fast)
     }
 
     len = sizeof(*msg);
-    msg = physical_memory_map(param, &len, 0);
+    msg = address_space_map(cs->as, param, &len, 0, MEMTXATTRS_UNSPECIFIED);
     if (len < sizeof(*msg)) {
         ret = HV_STATUS_INSUFFICIENT_MEMORY;
         goto unmap;
@@ -642,7 +641,7 @@ uint16_t hyperv_hcall_post_message(uint64_t param, bool fast)
     }
 
 unmap:
-    physical_memory_unmap(msg, len, 0, 0);
+    address_space_unmap(cs->as, msg, len, 0, 0);
     return ret;
 }
 
@@ -702,7 +701,7 @@ int hyperv_set_event_flag_handler(uint32_t conn_id, EventNotifier *notifier)
     return set_event_flag_handler(conn_id, notifier);
 }
 
-uint16_t hyperv_hcall_signal_event(uint64_t param, bool fast)
+uint16_t hyperv_hcall_signal_event(CPUState *cs, uint64_t param, bool fast)
 {
     EventFlagHandler *handler;
 
@@ -714,7 +713,7 @@ uint16_t hyperv_hcall_signal_event(uint64_t param, bool fast)
             return HV_STATUS_INVALID_ALIGNMENT;
         }
 
-        param = address_space_ldq_le(&address_space_memory, addr,
+        param = address_space_ldq_le(cs->as, addr,
                                      MEMTXATTRS_UNSPECIFIED, &result);
         assert(result == MEMTX_OK);
     }
@@ -752,7 +751,7 @@ void hyperv_set_syndbg_handler(HvSynDbgHandler handler, void *context)
     hv_syndbg_context = context;
 }
 
-uint16_t hyperv_hcall_reset_dbg_session(uint64_t outgpa)
+uint16_t hyperv_hcall_reset_dbg_session(CPUState *cs, uint64_t outgpa)
 {
     uint16_t ret;
     HvSynDbgMsg msg;
@@ -765,7 +764,8 @@ uint16_t hyperv_hcall_reset_dbg_session(uint64_t outgpa)
     }
 
     len = sizeof(*reset_dbg_session);
-    reset_dbg_session = physical_memory_map(outgpa, &len, 1);
+    reset_dbg_session = address_space_map(cs->as, outgpa, &len, 1,
+                                          MEMTXATTRS_UNSPECIFIED);
     if (!reset_dbg_session || len < sizeof(*reset_dbg_session)) {
         ret = HV_STATUS_INSUFFICIENT_MEMORY;
         goto cleanup;
@@ -788,15 +788,15 @@ uint16_t hyperv_hcall_reset_dbg_session(uint64_t outgpa)
            sizeof(reset_dbg_session->target_mac));
 cleanup:
     if (reset_dbg_session) {
-        physical_memory_unmap(reset_dbg_session,
-                                  sizeof(*reset_dbg_session), 1, len);
+        address_space_unmap(cs->as, reset_dbg_session,
+                            sizeof(*reset_dbg_session), 1, len);
     }
 
     return ret;
 }
 
-uint16_t hyperv_hcall_retreive_dbg_data(uint64_t ingpa, uint64_t outgpa,
-                                        bool fast)
+uint16_t hyperv_hcall_retreive_dbg_data(CPUState *cs, uint64_t ingpa,
+                                        uint64_t outgpa, bool fast)
 {
     uint16_t ret;
     struct hyperv_retrieve_debug_data_input *debug_data_in = NULL;
@@ -810,14 +810,16 @@ uint16_t hyperv_hcall_retreive_dbg_data(uint64_t ingpa, uint64_t outgpa,
     }
 
     in_len = sizeof(*debug_data_in);
-    debug_data_in = physical_memory_map(ingpa, &in_len, 0);
+    debug_data_in = address_space_map(cs->as, ingpa, &in_len, 0,
+                                      MEMTXATTRS_UNSPECIFIED);
     if (!debug_data_in || in_len < sizeof(*debug_data_in)) {
         ret = HV_STATUS_INSUFFICIENT_MEMORY;
         goto cleanup;
     }
 
     out_len = sizeof(*debug_data_out);
-    debug_data_out = physical_memory_map(outgpa, &out_len, 1);
+    debug_data_out = address_space_map(cs->as, outgpa, &out_len, 1,
+                                       MEMTXATTRS_UNSPECIFIED);
     if (!debug_data_out || out_len < sizeof(*debug_data_out)) {
         ret = HV_STATUS_INSUFFICIENT_MEMORY;
         goto cleanup;
@@ -843,19 +845,20 @@ uint16_t hyperv_hcall_retreive_dbg_data(uint64_t ingpa, uint64_t outgpa,
         debug_data_in->count - msg.u.recv.retrieved_count;
 cleanup:
     if (debug_data_out) {
-        physical_memory_unmap(debug_data_out, sizeof(*debug_data_out), 1,
-                                  out_len);
+        address_space_unmap(cs->as, debug_data_out, sizeof(*debug_data_out), 1,
+                            out_len);
     }
 
     if (debug_data_in) {
-        physical_memory_unmap(debug_data_in, sizeof(*debug_data_in), 0,
-                                  in_len);
+        address_space_unmap(cs->as, debug_data_in, sizeof(*debug_data_in), 0,
+                            in_len);
     }
 
     return ret;
 }
 
-uint16_t hyperv_hcall_post_dbg_data(uint64_t ingpa, uint64_t outgpa, bool fast)
+uint16_t hyperv_hcall_post_dbg_data(CPUState *cs, uint64_t ingpa,
+                                    uint64_t outgpa, bool fast)
 {
     uint16_t ret;
     struct hyperv_post_debug_data_input *post_data_in = NULL;
@@ -869,7 +872,8 @@ uint16_t hyperv_hcall_post_dbg_data(uint64_t ingpa, uint64_t outgpa, bool fast)
     }
 
     in_len = sizeof(*post_data_in);
-    post_data_in = physical_memory_map(ingpa, &in_len, 0);
+    post_data_in = address_space_map(cs->as, ingpa, &in_len, 0,
+                                     MEMTXATTRS_UNSPECIFIED);
     if (!post_data_in || in_len < sizeof(*post_data_in)) {
         ret = HV_STATUS_INSUFFICIENT_MEMORY;
         goto cleanup;
@@ -881,7 +885,8 @@ uint16_t hyperv_hcall_post_dbg_data(uint64_t ingpa, uint64_t outgpa, bool fast)
     }
 
     out_len = sizeof(*post_data_out);
-    post_data_out = physical_memory_map(outgpa, &out_len, 1);
+    post_data_out = address_space_map(cs->as, outgpa, &out_len, 1,
+                                      MEMTXATTRS_UNSPECIFIED);
     if (!post_data_out || out_len < sizeof(*post_data_out)) {
         ret = HV_STATUS_INSUFFICIENT_MEMORY;
         goto cleanup;
@@ -901,13 +906,13 @@ uint16_t hyperv_hcall_post_dbg_data(uint64_t ingpa, uint64_t outgpa, bool fast)
                                          HV_STATUS_SUCCESS;
 cleanup:
     if (post_data_out) {
-        physical_memory_unmap(post_data_out,
-                                  sizeof(*post_data_out), 1, out_len);
+        address_space_unmap(cs->as, post_data_out, sizeof(*post_data_out), 1,
+                            out_len);
     }
 
     if (post_data_in) {
-        physical_memory_unmap(post_data_in,
-                                  sizeof(*post_data_in), 0, in_len);
+        address_space_unmap(cs->as, post_data_in, sizeof(*post_data_in), 0,
+                            in_len);
     }
 
     return ret;

@@ -100,22 +100,25 @@ int kvm_hv_handle_exit(X86CPU *cpu, struct kvm_hyperv_exit *exit)
 
         switch (code) {
         case HV_POST_MESSAGE:
-            exit->u.hcall.result = hyperv_hcall_post_message(in_param, fast);
+            exit->u.hcall.result =
+                hyperv_hcall_post_message(CPU(cpu), in_param, fast);
             break;
         case HV_SIGNAL_EVENT:
-            exit->u.hcall.result = hyperv_hcall_signal_event(in_param, fast);
+            exit->u.hcall.result =
+                hyperv_hcall_signal_event(CPU(cpu), in_param, fast);
             break;
         case HV_POST_DEBUG_DATA:
             exit->u.hcall.result =
-                hyperv_hcall_post_dbg_data(in_param, out_param, fast);
+                hyperv_hcall_post_dbg_data(CPU(cpu), in_param, out_param, fast);
             break;
         case HV_RETRIEVE_DEBUG_DATA:
             exit->u.hcall.result =
-                hyperv_hcall_retreive_dbg_data(in_param, out_param, fast);
+                hyperv_hcall_retreive_dbg_data(CPU(cpu), in_param,
+                                               out_param, fast);
             break;
         case HV_RESET_DEBUG_SESSION:
             exit->u.hcall.result =
-                hyperv_hcall_reset_dbg_session(out_param);
+                hyperv_hcall_reset_dbg_session(CPU(cpu), out_param);
             break;
         default:
             exit->u.hcall.result = HV_STATUS_INVALID_HYPERCALL_CODE;
