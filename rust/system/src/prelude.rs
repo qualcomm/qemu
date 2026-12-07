@@ -1,6 +1,7 @@
 //! Essential types and traits intended for blanket imports.
 
 // Core memory types
+pub use crate::memory::AddressSpace;
 pub use crate::memory::hwaddr;
 pub use crate::memory::MemoryRegion;
 pub use crate::memory::MemoryRegionOps;
