@@ -64,12 +64,12 @@ int hyperv_set_event_flag_handler(uint32_t conn_id, EventNotifier *notifier);
  * specified in @param, and call the HvMsgHandler associated with the
  * connection on the message contained therein.
  */
-uint16_t hyperv_hcall_post_message(uint64_t param, bool fast);
+uint16_t hyperv_hcall_post_message(CPUState *cs, uint64_t param, bool fast);
 /*
  * Process HV_SIGNAL_EVENT hypercall: signal the EventNotifier associated with
  * the connection as specified in @param.
  */
-uint16_t hyperv_hcall_signal_event(uint64_t param, bool fast);
+uint16_t hyperv_hcall_signal_event(CPUState *cs, uint64_t param, bool fast);
 
 static inline uint32_t hyperv_vp_index(CPUState *cs)
 {
@@ -86,16 +86,17 @@ bool hyperv_is_synic_present(CPUState *cs);
 /*
  * Process HVCALL_RESET_DEBUG_SESSION hypercall.
  */
-uint16_t hyperv_hcall_reset_dbg_session(uint64_t outgpa);
+uint16_t hyperv_hcall_reset_dbg_session(CPUState *cs, uint64_t outgpa);
 /*
  * Process HVCALL_RETREIVE_DEBUG_DATA hypercall.
  */
-uint16_t hyperv_hcall_retreive_dbg_data(uint64_t ingpa, uint64_t outgpa,
-                                        bool fast);
+uint16_t hyperv_hcall_retreive_dbg_data(CPUState *cs, uint64_t ingpa,
+                                        uint64_t outgpa, bool fast);
 /*
  * Process HVCALL_POST_DEBUG_DATA hypercall.
  */
-uint16_t hyperv_hcall_post_dbg_data(uint64_t ingpa, uint64_t outgpa, bool fast);
+uint16_t hyperv_hcall_post_dbg_data(CPUState *cs, uint64_t ingpa,
+                                    uint64_t outgpa, bool fast);
 
 uint32_t hyperv_syndbg_send(uint64_t ingpa, uint32_t count);
 uint32_t hyperv_syndbg_recv(uint64_t ingpa, uint32_t count);
