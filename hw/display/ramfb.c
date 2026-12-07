@@ -17,7 +17,7 @@
 #include "hw/display/ramfb.h"
 #include "hw/display/bochs-vbe.h" /* for limits */
 #include "ui/console.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "exec/cpu-common.h"
 
@@ -36,17 +36,20 @@ struct RAMFBState {
     DisplaySurface *ds;
     uint32_t width, height;
     struct RAMFBCfg cfg;
+    AddressSpace as;
 };
 
-static void ramfb_unmap_display_surface(pixman_image_t *image, void *unused)
+static void ramfb_unmap_display_surface(pixman_image_t *image, void *opaque)
 {
+    RAMFBState *s = opaque;
     void *data = pixman_image_get_data(image);
     uint32_t size = pixman_image_get_stride(image) *
         pixman_image_get_height(image);
-    physical_memory_unmap(data, size, 0, 0);
+    address_space_unmap(&s->as, data, size, 0, 0);
 }
 
-static DisplaySurface *ramfb_create_display_surface(int width, int height,
+static DisplaySurface *ramfb_create_display_surface(RAMFBState *s,
+                                                    int width, int height,
                                                     pixman_format_code_t format,
                                                     hwaddr stride, hwaddr addr)
 {
@@ -65,16 +68,17 @@ static DisplaySurface *ramfb_create_display_surface(int width, int height,
     }
 
     mapsize = size = stride * (height - 1) + linesize;
-    data = physical_memory_map(addr, &mapsize, false);
+    data = address_space_map(&s->as, addr, &mapsize, false,
+                             MEMTXATTRS_UNSPECIFIED);
     if (size != mapsize) {
-        physical_memory_unmap(data, mapsize, 0, 0);
+        address_space_unmap(&s->as, data, mapsize, 0, 0);
         return NULL;
     }
 
     surface = qemu_create_displaysurface_from(width, height,
                                               format, stride, data);
     pixman_image_set_destroy_function(surface->image,
-                                      ramfb_unmap_display_surface, NULL);
+                                      ramfb_unmap_display_surface, s);
 
     return surface;
 }
@@ -93,7 +97,7 @@ static void ramfb_fw_cfg_write(void *dev, off_t offset, size_t len)
     addr   = be64_to_cpu(s->cfg.addr);
     format = qemu_drm_format_to_pixman(fourcc);
 
-    surface = ramfb_create_display_surface(width, height,
+    surface = ramfb_create_display_surface(s, width, height,
                                            format, stride, addr);
     if (!surface) {
         return;
@@ -148,6 +152,7 @@ RAMFBState *ramfb_setup(bool romfile, Error **errp)
     }
 
     s = g_new0(RAMFBState, 1);
+    address_space_init(&s->as, get_system_memory(), "ramfb");
 
     if (romfile) {
         rom_add_vga("vgabios-ramfb.bin");
