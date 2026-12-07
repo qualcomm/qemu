@@ -1617,7 +1617,8 @@ static const TypeInfo xive_source_info = {
  * XiveEND helpers
  */
 
-void xive_end_queue_pic_print_info(XiveEND *end, uint32_t width, GString *buf)
+void xive_end_queue_pic_print_info(AddressSpace *as, XiveEND *end,
+                                   uint32_t width, GString *buf)
 {
     uint64_t qaddr_base = xive_end_qaddr(end);
     uint32_t qsize = xive_get_field32(END_W0_QSIZE, end->w0);
@@ -1634,7 +1635,7 @@ void xive_end_queue_pic_print_info(XiveEND *end, uint32_t width, GString *buf)
         uint64_t qaddr = qaddr_base + (qindex << 2);
         uint32_t qdata = -1;
 
-        if (dma_memory_read(&address_space_memory, qaddr,
+        if (dma_memory_read(as, qaddr,
                             &qdata, sizeof(qdata), MEMTXATTRS_UNSPECIFIED)) {
             qemu_log_mask(LOG_GUEST_ERROR, "XIVE: failed to read EQ @0x%"
                           HWADDR_PRIx "\n", qaddr);
@@ -1647,7 +1648,8 @@ void xive_end_queue_pic_print_info(XiveEND *end, uint32_t width, GString *buf)
     g_string_append_c(buf, ']');
 }
 
-void xive_end_pic_print_info(XiveEND *end, uint32_t end_idx, GString *buf)
+void xive_end_pic_print_info(AddressSpace *as, XiveEND *end, uint32_t end_idx,
+                             GString *buf)
 {
     uint64_t qaddr_base = xive_end_qaddr(end);
     uint32_t qindex = xive_get_field32(END_W1_PAGE_OFF, end->w1);
@@ -1684,12 +1686,12 @@ void xive_end_pic_print_info(XiveEND *end, uint32_t end_idx, GString *buf)
     if (qaddr_base) {
         g_string_append_printf(buf, " eq:@%08"PRIx64"% 6d/%5d ^%d",
                                qaddr_base, qindex, qentries, qgen);
-        xive_end_queue_pic_print_info(end, 6, buf);
+        xive_end_queue_pic_print_info(as, end, 6, buf);
     }
     g_string_append_c(buf, '\n');
 }
 
-static void xive_end_enqueue(XiveEND *end, uint32_t data)
+static void xive_end_enqueue(AddressSpace *as, XiveEND *end, uint32_t data)
 {
     uint64_t qaddr_base = xive_end_qaddr(end);
     uint32_t qsize = xive_get_field32(END_W0_QSIZE, end->w0);
@@ -1700,7 +1702,7 @@ static void xive_end_enqueue(XiveEND *end, uint32_t data)
     uint32_t qdata = cpu_to_be32((qgen << 31) | (data & 0x7fffffff));
     uint32_t qentries = 1 << (qsize + 10);
 
-    if (dma_memory_write(&address_space_memory, qaddr,
+    if (dma_memory_write(as, qaddr,
                          &qdata, sizeof(qdata), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "XIVE: failed to write END data @0x%"
                       HWADDR_PRIx "\n", qaddr);
@@ -1811,6 +1813,14 @@ static void xive_router_realize(DeviceState *dev, Error **errp)
     XiveRouter *xrtr = XIVE_ROUTER(dev);
 
     assert(xrtr->xfb);
+    address_space_init(&xrtr->as, get_system_memory(), "xive-router");
+}
+
+static void xive_router_unrealize(DeviceState *dev)
+{
+    XiveRouter *xrtr = XIVE_ROUTER(dev);
+
+    address_space_destroy(&xrtr->as);
 }
 
 static void xive_router_end_notify_handler(XiveRouter *xrtr, XiveEAS *eas)
@@ -2061,7 +2071,7 @@ void xive_router_end_notify(XiveRouter *xrtr, XiveEAS *eas)
     }
 
     if (xive_end_is_enqueue(&end)) {
-        xive_end_enqueue(&end, end_data);
+        xive_end_enqueue(&xrtr->as, &end, end_data);
         /* Enqueuing event data modifies the EQ toggle and index */
         xive_router_write_end(xrtr, end_blk, end_idx, &end, 1);
     }
@@ -2259,6 +2269,7 @@ static void xive_router_class_init(ObjectClass *klass, const void *data)
     device_class_set_props(dc, xive_router_properties);
     /* Parent is SysBusDeviceClass. No need to call its realize hook */
     dc->realize = xive_router_realize;
+    dc->unrealize = xive_router_unrealize;
     xnc->notify = xive_router_notify;
 
     /* By default, the router handles END triggers locally */
