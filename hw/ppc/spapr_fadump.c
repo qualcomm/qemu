@@ -100,7 +100,7 @@ uint32_t do_fadump_register(SpaprMachineState *spapr, target_ulong args)
     FadumpSection regions[FADUMP_MAX_SECTIONS] = {0};
     target_ulong fdm_addr = rtas_ld(args, 1);
     target_ulong fdm_size = rtas_ld(args, 2);
-    AddressSpace *default_as = &address_space_memory;
+    AddressSpace *default_as = &spapr->as;
     MemTxResult io_result;
     MemTxAttrs attrs;
     uint64_t next_section_addr;
@@ -202,9 +202,9 @@ uint32_t do_fadump_register(SpaprMachineState *spapr, target_ulong args)
  * Returns false in case of any other error, being treated as hardware
  * error for fadump purposes
  */
-static bool do_preserve_region(FadumpSection *region)
+static bool do_preserve_region(SpaprMachineState *spapr, FadumpSection *region)
 {
-    AddressSpace *default_as = &address_space_memory;
+    AddressSpace *default_as = &spapr->as;
     MemTxResult io_result;
     MemTxAttrs attrs;
     uint64_t src_addr, src_len, dest_addr;
@@ -526,12 +526,13 @@ static void *get_cpu_state_data(uint64_t *cpu_state_len)
  * such as invalid destination address or non-fatal error errors likely
  * caused due to invalid parameters, return true and set region->error_flags
  */
-static bool do_populate_cpu_state(FadumpSection *region)
+static bool do_populate_cpu_state(SpaprMachineState *spapr,
+                                  FadumpSection *region)
 {
     uint64_t dest_addr = be64_to_cpu(region->destination_address);
     uint64_t cpu_state_len = 0;
     g_autofree void *cpu_state_buffer = NULL;
-    AddressSpace *default_as = &address_space_memory;
+    AddressSpace *default_as = &spapr->as;
     MemTxResult io_result;
     MemTxAttrs attrs;
 
@@ -627,7 +628,7 @@ static bool fadump_preserve_mem(SpaprMachineState *spapr)
 
         switch (data_type) {
         case FADUMP_CPU_STATE_DATA:
-            if (!do_populate_cpu_state(&fdm->rgn[i])) {
+            if (!do_populate_cpu_state(spapr, &fdm->rgn[i])) {
                 qemu_log_mask(LOG_GUEST_ERROR,
                     "FADump: Failed to store CPU State Data");
                 fdm->header.dump_status_flag |=
@@ -643,7 +644,7 @@ static bool fadump_preserve_mem(SpaprMachineState *spapr)
         case FADUMP_REAL_MODE_REGION:
         case FADUMP_PARAM_AREA:
             /* Copy the memory region from region's source to its destination */
-            if (!do_preserve_region(&fdm->rgn[i])) {
+            if (!do_preserve_region(spapr, &fdm->rgn[i])) {
                 qemu_log_mask(LOG_GUEST_ERROR,
                     "FADump: Failed to preserve dump section: %d\n",
                     be16_to_cpu(fdm->rgn[i].source_data_type));
