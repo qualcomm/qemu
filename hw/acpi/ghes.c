@@ -28,7 +28,6 @@
 #include "hw/nvram/fw_cfg.h"
 #include "qemu/uuid.h"
 #include "exec/cpu-common.h"
-#include "system/physmem.h"
 
 #define ACPI_HW_ERROR_FW_CFG_FILE           "etc/hardware_errors"
 #define ACPI_HW_ERROR_ADDR_FW_CFG_FILE      "etc/hardware_errors_addr"
@@ -423,7 +422,7 @@ void acpi_ghes_add_fw_cfg(AcpiGhesState *ags, FWCfgState *s,
     }
 }
 
-static void get_hw_error_offsets(uint64_t ghes_addr,
+static void get_hw_error_offsets(AddressSpace *as, uint64_t ghes_addr,
                                  uint64_t *cper_addr,
                                  uint64_t *read_ack_register_addr)
 {
@@ -433,7 +432,8 @@ static void get_hw_error_offsets(uint64_t ghes_addr,
      * the source ID, as it is stored inside the HEST table.
      */
 
-    physical_memory_read(ghes_addr, cper_addr, sizeof(*cper_addr));
+    address_space_read(as, ghes_addr, MEMTXATTRS_UNSPECIFIED, cper_addr,
+                       sizeof(*cper_addr));
     *cper_addr = le64_to_cpu(*cper_addr);
 
     /*
@@ -443,7 +443,7 @@ static void get_hw_error_offsets(uint64_t ghes_addr,
     *read_ack_register_addr = ghes_addr + sizeof(uint64_t);
 }
 
-static bool get_ghes_source_offsets(uint16_t source_id,
+static bool get_ghes_source_offsets(AddressSpace *as, uint16_t source_id,
                                     uint64_t hest_addr,
                                     uint64_t *cper_addr,
                                     uint64_t *read_ack_start_addr,
@@ -455,7 +455,8 @@ static bool get_ghes_source_offsets(uint16_t source_id,
 
     hest_addr += ACPI_DESC_HEADER_OFFSET;
 
-    physical_memory_read(hest_addr, &num_sources, sizeof(num_sources));
+    address_space_read(as, hest_addr, MEMTXATTRS_UNSPECIFIED, &num_sources,
+                       sizeof(num_sources));
     num_sources = le32_to_cpu(num_sources);
 
     err_source_entry = hest_addr + sizeof(num_sources);
@@ -467,7 +468,8 @@ static bool get_ghes_source_offsets(uint16_t source_id,
         uint64_t addr = err_source_entry;
         uint16_t type, src_id;
 
-        physical_memory_read(addr, &type, sizeof(type));
+        address_space_read(as, addr, MEMTXATTRS_UNSPECIFIED, &type,
+                           sizeof(type));
         type = le16_to_cpu(type);
 
         /* For now, we only know the size of GHESv2 table */
@@ -478,7 +480,8 @@ static bool get_ghes_source_offsets(uint16_t source_id,
 
         /* Compare CPER source ID at the GHESv2 structure */
         addr += sizeof(type);
-        physical_memory_read(addr, &src_id, sizeof(src_id));
+        address_space_read(as, addr, MEMTXATTRS_UNSPECIFIED, &src_id,
+                           sizeof(src_id));
         if (le16_to_cpu(src_id) == source_id) {
             break;
         }
@@ -494,18 +497,18 @@ static bool get_ghes_source_offsets(uint16_t source_id,
     hest_err_block_addr = err_source_entry + GHES_ERR_STATUS_ADDR_OFF +
                           GAS_ADDR_OFFSET;
 
-    physical_memory_read(hest_err_block_addr, &error_block_addr,
-                             sizeof(error_block_addr));
+    address_space_read(as, hest_err_block_addr, MEMTXATTRS_UNSPECIFIED,
+                       &error_block_addr, sizeof(error_block_addr));
     error_block_addr = le64_to_cpu(error_block_addr);
 
-    physical_memory_read(error_block_addr, cper_addr,
-                             sizeof(*cper_addr));
+    address_space_read(as, error_block_addr, MEMTXATTRS_UNSPECIFIED, cper_addr,
+                       sizeof(*cper_addr));
     *cper_addr = le64_to_cpu(*cper_addr);
 
     hest_read_ack_addr = err_source_entry + GHES_READ_ACK_ADDR_OFF +
                          GAS_ADDR_OFFSET;
-    physical_memory_read(hest_read_ack_addr, read_ack_start_addr,
-                             sizeof(*read_ack_start_addr));
+    address_space_read(as, hest_read_ack_addr, MEMTXATTRS_UNSPECIFIED,
+                       read_ack_start_addr, sizeof(*read_ack_start_addr));
     *read_ack_start_addr = le64_to_cpu(*read_ack_start_addr);
 
     return true;
@@ -525,16 +528,16 @@ bool ghes_record_cper_errors(AcpiGhesState *ags, const void *cper, size_t len,
     }
 
     if (!ags->use_hest_addr) {
-        get_hw_error_offsets(le64_to_cpu(ags->hw_error_le),
+        get_hw_error_offsets(&ags->as, le64_to_cpu(ags->hw_error_le),
                              &cper_addr, &read_ack_register_addr);
-    } else if (!get_ghes_source_offsets(source_id,
+    } else if (!get_ghes_source_offsets(&ags->as, source_id,
                     le64_to_cpu(ags->hest_addr_le),
                     &cper_addr, &read_ack_register_addr, errp)) {
             return false;
     }
 
-    physical_memory_read(read_ack_register_addr,
-                             &read_ack_register, sizeof(read_ack_register));
+    address_space_read(&ags->as, read_ack_register_addr, MEMTXATTRS_UNSPECIFIED,
+                       &read_ack_register, sizeof(read_ack_register));
 
     /* zero means OSPM does not acknowledge the error */
     if (!read_ack_register) {
@@ -549,11 +552,12 @@ bool ghes_record_cper_errors(AcpiGhesState *ags, const void *cper, size_t len,
      * Clear the Read Ack Register, OSPM will write 1 to this register when
      * it acknowledges the error.
      */
-    physical_memory_write(read_ack_register_addr,
-                              &read_ack_register, sizeof(uint64_t));
+    address_space_write(&ags->as, read_ack_register_addr,
+                        MEMTXATTRS_UNSPECIFIED, &read_ack_register,
+                        sizeof(uint64_t));
 
     /* Write the generic error data entry into guest memory */
-    physical_memory_write(cper_addr, cper, len);
+    address_space_write(&ags->as, cper_addr, MEMTXATTRS_UNSPECIFIED, cper, len);
 
     notifier_list_notify(&acpi_generic_error_notifiers, &source_id);
 

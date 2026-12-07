@@ -25,6 +25,7 @@
 #include "migration/vmstate.h"
 #include "qemu/error-report.h"
 #include "system/runstate.h"
+#include "system/address-spaces.h"
 
 static const uint32_t ged_supported_events[] = {
     ACPI_GED_MEM_HOTPLUG_EVT,
@@ -548,6 +549,15 @@ static void acpi_ged_realize(DeviceState *dev, Error **errp)
         error_report("Unsupported events specified");
         abort();
     }
+
+    address_space_init(&s->ghes_state.as, get_system_memory(), "acpi-ghes");
+}
+
+static void acpi_ged_unrealize(DeviceState *dev)
+{
+    AcpiGedState *s = ACPI_GED(dev);
+
+    address_space_destroy(&s->ghes_state.as);
 }
 
 static void acpi_ged_initfn(Object *obj)
@@ -600,6 +610,7 @@ static void acpi_ged_class_init(ObjectClass *class, const void *data)
     device_class_set_props(dc, acpi_ged_properties);
     dc->vmsd = &vmstate_acpi_ged;
     dc->realize = acpi_ged_realize;
+    dc->unrealize = acpi_ged_unrealize;
 
     hc->pre_plug = acpi_ged_device_pre_plug_cb;
     hc->plug = acpi_ged_device_plug_cb;
