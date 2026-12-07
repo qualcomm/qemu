@@ -413,10 +413,9 @@ void riscv_load_fdt(hwaddr fdt_addr, void *fdt)
     uint32_t fdtsize = fdt_totalsize(fdt);
 
     /* copy in the device tree */
-    rom_add_blob_fixed_as("fdt", fdt, fdtsize, fdt_addr,
-                          &address_space_memory);
+    rom_add_blob_fixed("fdt", fdt, fdtsize, fdt_addr);
     qemu_register_reset_nosnapshotload(qemu_fdt_randomize_seeds,
-                        rom_ptr_for_as(&address_space_memory, fdt_addr, fdtsize));
+                                       rom_ptr(fdt_addr, fdtsize));
 }
 
 void riscv_rom_copy_firmware_info(MachineState *machine,
@@ -470,11 +469,8 @@ void riscv_rom_copy_firmware_info(MachineState *machine,
         exit(1);
     }
 
-    rom_add_blob_fixed_as("mrom.finfo",
-                           dinfo_ptr,
-                           dinfo_len,
-                           rom_base + reset_vec_size,
-                           &address_space_memory);
+    rom_add_blob_fixed("mrom.finfo", dinfo_ptr, dinfo_len,
+                       rom_base + reset_vec_size);
 }
 
 #define CODE_WORDS 6
@@ -522,8 +518,7 @@ void riscv_setup_rom_reset_vec(MachineState *machine, RISCVHartArrayState *harts
         stq_le_p(&reset_vec[8], fdt_load_addr);
     }
 
-    rom_add_blob_fixed_as("mrom.reset", reset_vec, sizeof(reset_vec),
-                          rom_base, &address_space_memory);
+    rom_add_blob_fixed("mrom.reset", reset_vec, sizeof(reset_vec), rom_base);
     riscv_rom_copy_firmware_info(machine, harts,
                                  rom_base, rom_size,
                                  sizeof(reset_vec),
