@@ -468,6 +468,14 @@ static void pnv_psi_realize(DeviceState *dev, Error **errp)
     pnv_psi_set_bar(psi, psi->bar | PSIHB_BAR_EN);
 
     qemu_register_reset(pnv_psi_reset_handler, dev);
+    address_space_init(&psi->as, get_system_memory(), "pnv-psi");
+}
+
+static void pnv_psi_unrealize(DeviceState *dev)
+{
+    PnvPsi *psi = PNV_PSI(dev);
+
+    address_space_destroy(&psi->as);
 }
 
 static void pnv_psi_power8_instance_init(Object *obj)
@@ -665,7 +673,7 @@ static void pnv_psi_notify(XiveNotifier *xf, uint32_t srcno, bool pq_checked)
         return;
     }
 
-    address_space_stq_be(&address_space_memory, notify_addr, data,
+    address_space_stq_be(&psi->as, notify_addr, data,
                          MEMTXATTRS_UNSPECIFIED, &result);
     if (result != MEMTX_OK) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: trigger failed @%"
@@ -984,6 +992,7 @@ static void pnv_psi_class_init(ObjectClass *klass, const void *data)
     xdc->dt_xscom = pnv_psi_dt_xscom;
 
     dc->desc = "PowerNV PSI Controller";
+    dc->unrealize = pnv_psi_unrealize;
     device_class_set_props(dc, pnv_psi_properties);
     device_class_set_legacy_reset(dc, pnv_psi_reset);
     dc->user_creatable = false;
