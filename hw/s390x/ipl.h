@@ -59,6 +59,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(S390IPLState, S390_IPL)
 struct S390IPLState {
     /*< private >*/
     DeviceState parent_obj;
+    /* used by the IPL device to access memory */
+    AddressSpace as;
     IplParameterBlock iplb;
     IplParameterBlock iplb_pv;
     QemuIplParameters qipl;
