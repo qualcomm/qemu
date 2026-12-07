@@ -87,6 +87,9 @@ struct PnvPHB4 {
     uint32_t chip_id;
     uint32_t phb_id;
 
+    /* untranslated view of system memory, for tables, DMA and interrupts */
+    AddressSpace sysmem_as;
+
     /* The owner PEC */
     PnvPhb4PecState *pec;
 
