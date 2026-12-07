@@ -186,7 +186,7 @@ void HELPER(spx)(CPUS390XState *env, uint64_t a1)
      * Since prefix got aligned to 8k and memory increments are a multiple of
      * 8k checking the first page is sufficient
      */
-    if (!mmu_absolute_addr_valid(prefix, true)) {
+    if (!mmu_absolute_addr_valid(env, prefix, true)) {
         tcg_s390_program_interrupt(env, PGM_ADDRESSING, GETPC());
     }
 
