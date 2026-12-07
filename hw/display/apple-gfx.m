@@ -41,6 +41,13 @@ static const AppleGFXDisplayMode apple_gfx_default_modes[] = {
 static Error *apple_gfx_mig_blocker;
 static uint32_t next_pgdisplay_serial_num = 1;
 
+/*
+ * Address space used to access guest memory on behalf of the PVG framework.
+ * It is shared by all apple-gfx devices, created on the main thread when
+ * the first one is initialised, and never destroyed.
+ */
+static AddressSpace *apple_gfx_as;
+
 static dispatch_queue_t get_background_queue(void)
 {
     return dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
@@ -131,7 +138,7 @@ void *apple_gfx_host_ptr_for_gpa_range(uint64_t guest_physical,
     hwaddr ram_region_offset = 0;
     hwaddr ram_region_length = length;
 
-    ram_region = address_space_translate(&address_space_memory,
+    ram_region = address_space_translate(apple_gfx_as,
                                          guest_physical,
                                          &ram_region_offset,
                                          &ram_region_length, !read_only,
@@ -467,7 +474,7 @@ static void apple_gfx_do_read_memory(void *opaque)
     AppleGFXReadMemoryJob *job = opaque;
     MemTxResult r;
 
-    r = dma_memory_read(&address_space_memory, job->physical_address,
+    r = dma_memory_read(apple_gfx_as, job->physical_address,
                         job->dst, job->length, MEMTXATTRS_UNSPECIFIED);
     job->success = (r == MEMTX_OK);
 
@@ -591,6 +598,10 @@ void apple_gfx_common_init(Object *obj, AppleGFXState *s, const char* obj_name)
     size_t mmio_range_size = apple_gfx_get_default_mmio_range_size();
 
     trace_apple_gfx_common_init(obj_name, mmio_range_size);
+    if (!apple_gfx_as) {
+        apple_gfx_as = g_new0(AddressSpace, 1);
+        address_space_init(apple_gfx_as, get_system_memory(), "apple-gfx");
+    }
     memory_region_init_io(&s->iomem_gfx, obj, &apple_gfx_ops, s, obj_name,
                           mmio_range_size);
 
