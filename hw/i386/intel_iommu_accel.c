@@ -703,7 +703,8 @@ static void vtd_sm_pasid_table_walk(VTDHostIOMMUDevice *vtd_hiod,
                      ~(VTD_PASID_TABLE_ENTRY_NUM - 1);
         pasid_next = pasid_next < end ? pasid_next : end;
 
-        if (!vtd_get_pdire_from_pdir_table(pdt_base, pasid, &pdire)
+        if (!vtd_get_pdire_from_pdir_table(&vtd_hiod->iommu_state->sysmem_as,
+                                           pdt_base, pasid, &pdire)
             && vtd_pdire_present(&pdire)) {
             pt_base = pdire.val & VTD_PASID_TABLE_BASE_ADDR_MASK;
             vtd_sm_pasid_table_walk_one(vtd_hiod, pt_base, pasid, pasid_next,

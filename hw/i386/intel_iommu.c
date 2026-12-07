@@ -705,7 +705,7 @@ static int vtd_get_root_entry(IntelIOMMUState *s, uint8_t index,
     dma_addr_t addr;
 
     addr = s->root + index * sizeof(*re);
-    if (dma_memory_read(&address_space_memory, addr,
+    if (dma_memory_read(&s->sysmem_as, addr,
                         re, sizeof(*re), MEMTXATTRS_UNSPECIFIED)) {
         re->lo = 0;
         return -VTD_FR_ROOT_TABLE_INV;
@@ -739,7 +739,7 @@ static int vtd_get_context_entry_from_root(IntelIOMMUState *s,
     }
 
     addr = addr + index * ce_size;
-    if (dma_memory_read(&address_space_memory, addr,
+    if (dma_memory_read(&s->sysmem_as, addr,
                         ce, ce_size, MEMTXATTRS_UNSPECIFIED)) {
         return -VTD_FR_CONTEXT_TABLE_INV;
     }
@@ -770,13 +770,14 @@ static inline bool vtd_is_last_pte(uint64_t pte, uint32_t level)
 }
 
 /* Get the content of a pte located in @base_addr[@index] */
-static uint64_t vtd_get_pte(dma_addr_t base_addr, uint32_t index)
+static uint64_t vtd_get_pte(AddressSpace *as, dma_addr_t base_addr,
+                            uint32_t index)
 {
     uint64_t pte;
 
     assert(index < VTD_PT_ENTRY_NR);
 
-    if (dma_memory_read(&address_space_memory,
+    if (dma_memory_read(as,
                         base_addr + index * sizeof(pte),
                         &pte, sizeof(pte), MEMTXATTRS_UNSPECIFIED)) {
         pte = (uint64_t)-1;
@@ -830,7 +831,8 @@ static inline bool vtd_pe_type_check(IntelIOMMUState *s, VTDPASIDEntry *pe)
  * Caller of this function should check present bit if wants
  * to use pdir entry for further usage except for fpd bit check.
  */
-int vtd_get_pdire_from_pdir_table(dma_addr_t pasid_dir_base, uint32_t pasid,
+int vtd_get_pdire_from_pdir_table(AddressSpace *as, dma_addr_t pasid_dir_base,
+                                  uint32_t pasid,
                                   VTDPASIDDirEntry *pdire)
 {
     uint32_t index;
@@ -839,7 +841,7 @@ int vtd_get_pdire_from_pdir_table(dma_addr_t pasid_dir_base, uint32_t pasid,
     index = VTD_PASID_DIR_INDEX(pasid);
     entry_size = VTD_PASID_DIR_ENTRY_SIZE;
     addr = pasid_dir_base + index * entry_size;
-    if (dma_memory_read(&address_space_memory, addr,
+    if (dma_memory_read(as, addr,
                         pdire, entry_size, MEMTXATTRS_UNSPECIFIED)) {
         return -VTD_FR_PASID_DIR_ACCESS_ERR;
     }
@@ -859,7 +861,7 @@ int vtd_get_pe_in_pasid_leaf_table(IntelIOMMUState *s, uint32_t pasid,
     index = VTD_PASID_TABLE_INDEX(pasid);
     entry_size = VTD_PASID_ENTRY_SIZE;
     addr = addr + index * entry_size;
-    if (dma_memory_read(&address_space_memory, addr,
+    if (dma_memory_read(&s->sysmem_as, addr,
                         pe, entry_size, MEMTXATTRS_UNSPECIFIED)) {
         return -VTD_FR_PASID_TABLE_ACCESS_ERR;
     }
@@ -914,7 +916,7 @@ static int vtd_get_pe_from_pasid_table(IntelIOMMUState *s,
     int ret;
     VTDPASIDDirEntry pdire;
 
-    ret = vtd_get_pdire_from_pdir_table(pasid_dir_base,
+    ret = vtd_get_pdire_from_pdir_table(&s->sysmem_as, pasid_dir_base,
                                         pasid, &pdire);
     if (ret) {
         return ret;
@@ -958,7 +960,8 @@ static int vtd_ce_get_pasid_fpd(IntelIOMMUState *s,
      * No present bit check since fpd is meaningful even
      * if the present bit is clear.
      */
-    ret = vtd_get_pdire_from_pdir_table(pasid_dir_base, pasid, &pdire);
+    ret = vtd_get_pdire_from_pdir_table(&s->sysmem_as, pasid_dir_base, pasid,
+                                        &pdire);
     if (ret) {
         return ret;
     }
@@ -1166,7 +1169,7 @@ static int vtd_iova_to_sspte(IntelIOMMUState *s, VTDContextEntry *ce,
 
     while (true) {
         offset = vtd_iova_level_offset(iova, level);
-        sspte = vtd_get_pte(addr, offset);
+        sspte = vtd_get_pte(&s->sysmem_as, addr, offset);
 
         if (sspte == (uint64_t)-1) {
             error_report_once("%s: detected read error on DMAR sspte "
@@ -1344,7 +1347,8 @@ static int vtd_page_walk_level(dma_addr_t addr, uint64_t start,
         iova_next = (iova & subpage_mask) + subpage_size;
 
         offset = vtd_iova_level_offset(iova, level);
-        sspte = vtd_get_pte(addr, offset);
+        sspte = vtd_get_pte(&info->as->iommu_state->sysmem_as, addr,
+                            offset);
 
         if (sspte == (uint64_t)-1) {
             trace_vtd_page_walk_skip_read(iova, iova_next);
@@ -1384,7 +1388,7 @@ static int vtd_page_walk_level(dma_addr_t addr, uint64_t start,
              *
              * In either case, we send an IOTLB notification down.
              */
-            event.entry.target_as = &address_space_memory;
+            event.entry.target_as = &info->as->iommu_state->sysmem_as;
             event.entry.iova = iova & subpage_mask;
             event.entry.perm = IOMMU_ACCESS_FLAG(read_cur, write_cur);
             event.entry.addr_mask = ~subpage_mask;
@@ -1613,7 +1617,8 @@ static int vtd_address_space_sync(VTDAddressSpace *vtd_as)
     /* If no MAP notifier registered, we simply invalidate all the cache */
     if (!vtd_as_has_map_notifier(vtd_as)) {
         IOMMU_NOTIFIER_FOREACH(n, &vtd_as->iommu) {
-            memory_region_unmap_iommu_notifier_range(n, &address_space_memory);
+            memory_region_unmap_iommu_notifier_range(
+                n, &vtd_as->iommu_state->sysmem_as);
         }
         return 0;
     }
@@ -1980,7 +1985,8 @@ static bool vtd_iova_fs_check_canonical(IntelIOMMUState *s, uint64_t iova,
     }
 }
 
-static MemTxResult vtd_set_flags_in_pte(dma_addr_t base_addr, uint32_t index,
+static MemTxResult vtd_set_flags_in_pte(AddressSpace *as, dma_addr_t base_addr,
+                                        uint32_t index,
                                        uint64_t pte, uint64_t flags)
 {
     if ((pte & flags) == flags) {
@@ -1988,7 +1994,7 @@ static MemTxResult vtd_set_flags_in_pte(dma_addr_t base_addr, uint32_t index,
     }
     pte |= flags;
     pte = cpu_to_le64(pte);
-    return dma_memory_write(&address_space_memory,
+    return dma_memory_write(as,
                             base_addr + index * sizeof(pte),
                             &pte, sizeof(pte),
                             MEMTXATTRS_UNSPECIFIED);
@@ -2017,7 +2023,7 @@ static int vtd_iova_to_fspte(IntelIOMMUState *s, VTDContextEntry *ce,
 
     while (true) {
         offset = vtd_iova_level_offset(iova, *fspte_level);
-        fspte = vtd_get_pte(addr, offset);
+        fspte = vtd_get_pte(&s->sysmem_as, addr, offset);
 
         if (fspte == (uint64_t)-1) {
             if (*fspte_level == vtd_get_iova_level(s, ce, pasid)) {
@@ -2059,7 +2065,8 @@ static int vtd_iova_to_fspte(IntelIOMMUState *s, VTDContextEntry *ce,
             flag_ad |= VTD_FS_D;
         }
 
-        if (vtd_set_flags_in_pte(addr, offset, fspte, flag_ad) != MEMTX_OK) {
+        if (vtd_set_flags_in_pte(&s->sysmem_as, addr, offset, fspte,
+                                 flag_ad) != MEMTX_OK) {
             return -VTD_FR_FS_BIT_UPDATE_FAILED;
         }
 
@@ -2522,7 +2529,7 @@ static void vtd_iotlb_page_invalidate_notify(IntelIOMMUState *s,
             const IOMMUTLBEvent event = {
                 .type = IOMMU_NOTIFIER_UNMAP,
                 .entry = {
-                    .target_as = &address_space_memory,
+                    .target_as = &s->sysmem_as,
                     .iova = addr,
                     .translated_addr = 0,
                     .addr_mask = size - 1,
@@ -2796,7 +2803,7 @@ static bool vtd_get_inv_desc(IntelIOMMUState *s,
     uint32_t dw = s->iq_dw ? 32 : 16;
     dma_addr_t addr = base_addr + offset * dw;
 
-    if (dma_memory_read(&address_space_memory, addr,
+    if (dma_memory_read(&s->sysmem_as, addr,
                         inv_desc, dw, MEMTXATTRS_UNSPECIFIED)) {
         error_report_once("Read INV DESC failed.");
         return false;
@@ -2867,7 +2874,7 @@ static bool vtd_process_wait_desc(IntelIOMMUState *s, VTDInvDesc *inv_desc)
         dma_addr_t status_addr = inv_desc->hi;
         trace_vtd_inv_desc_wait_sw(status_addr, status_data);
         status_data = cpu_to_le32(status_data);
-        if (dma_memory_write(&address_space_memory, status_addr,
+        if (dma_memory_write(&s->sysmem_as, status_addr,
                              &status_data, sizeof(status_data),
                              MEMTXATTRS_UNSPECIFIED)) {
             trace_vtd_inv_desc_wait_write_fail(inv_desc->hi, inv_desc->lo);
@@ -4037,7 +4044,7 @@ static IOMMUTLBEntry vtd_iommu_translate(IOMMUMemoryRegion *iommu, hwaddr addr,
     IntelIOMMUState *s = vtd_as->iommu_state;
     IOMMUTLBEntry iotlb = {
         /* We'll fill in the rest later. */
-        .target_as = &address_space_memory,
+        .target_as = &s->sysmem_as,
         .pasid = vtd_as->pasid == IOMMU_NO_PASID ? PCI_NO_PASID : vtd_as->pasid,
     };
     bool success;
@@ -4234,7 +4241,7 @@ static bool vtd_irte_get(IntelIOMMUState *iommu, uint16_t index,
     }
 
     addr = iommu->intr_root + index * sizeof(*entry);
-    if (dma_memory_read(&address_space_memory, addr,
+    if (dma_memory_read(&iommu->sysmem_as, addr,
                         entry, sizeof(*entry), MEMTXATTRS_UNSPECIFIED)) {
         error_report_once("%s: read failed: ind=0x%x addr=0x%" PRIx64,
                           __func__, index, addr);
@@ -4881,7 +4888,7 @@ static void vtd_address_space_unmap_in_dirty_tracking(VTDAddressSpace *as,
         event.type = IOMMU_NOTIFIER_UNMAP;
         event.entry.iova = map->iova;
         event.entry.addr_mask = map->size;
-        event.entry.target_as = &address_space_memory;
+        event.entry.target_as = &as->iommu_state->sysmem_as;
         event.entry.perm = IOMMU_NONE;
         /* This field is needed to set dirty bigmap */
         event.entry.translated_addr = map->translated_addr;
@@ -4932,7 +4939,7 @@ static void vtd_address_space_unmap(VTDAddressSpace *as, IOMMUNotifier *n)
         event.type = IOMMU_NOTIFIER_UNMAP;
         event.entry.iova = start;
         event.entry.addr_mask = mask;
-        event.entry.target_as = &address_space_memory;
+        event.entry.target_as = &s->sysmem_as;
         event.entry.perm = IOMMU_NONE;
         /* This field is meaningless for unmap */
         event.entry.translated_addr = 0;
@@ -5229,9 +5236,9 @@ static IOMMUTLBEntry vtd_iommu_ats_do_translate(IOMMUMemoryRegion *iommu,
                                                 hwaddr addr,
                                                 IOMMUAccessFlags flags)
 {
-    IOMMUTLBEntry entry = { .target_as = &address_space_memory };
     VTDAddressSpace *vtd_as = container_of(iommu, VTDAddressSpace, iommu);
     IntelIOMMUState *s = vtd_as->iommu_state;
+    IOMMUTLBEntry entry = { .target_as = &s->sysmem_as };
 
     /* Guard that makes sure we avoid weird behaviors */
     if ((flags & IOMMU_PRIV) && (s->ecap & VTD_ECAP_SRS)) {
@@ -5480,7 +5487,7 @@ int vtd_pri_request_page(PCIBus *bus, void *opaque, int devfn, uint32_t pasid,
         goto out;
     }
 
-    if (dma_memory_write(&address_space_memory, queue_tail, &desc, sizeof(desc),
+    if (dma_memory_write(&s->sysmem_as, queue_tail, &desc, sizeof(desc),
                          MEMTXATTRS_UNSPECIFIED)) {
         error_report_once("IO error, the PQ tail cannot be updated");
         ret = -EIO;
@@ -5693,6 +5700,7 @@ static void vtd_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion_overlap(&s->mr_nodmar,
                                         VTD_INTERRUPT_ADDR_FIRST,
                                         &s->mr_ir, 1);
+    address_space_init(&s->sysmem_as, get_system_memory(), "vtd-sysmem");
     /* No corresponding destroy */
     s->iotlb = g_hash_table_new_full(vtd_iotlb_hash, vtd_iotlb_equal,
                                      g_free, g_free);
@@ -5704,6 +5712,13 @@ static void vtd_realize(DeviceState *dev, Error **errp)
     pci_setup_iommu(bus, &vtd_iommu_ops, dev);
     /* Pseudo address space under root PCI bus. */
     x86ms->ioapic_as = vtd_host_dma_iommu(bus, s, Q35_PSEUDO_DEVFN_IOAPIC);
+}
+
+static void vtd_unrealize(DeviceState *dev)
+{
+    IntelIOMMUState *s = INTEL_IOMMU_DEVICE(dev);
+
+    address_space_destroy(&s->sysmem_as);
 }
 
 static void vtd_class_init(ObjectClass *klass, const void *data)
@@ -5721,6 +5736,7 @@ static void vtd_class_init(ObjectClass *klass, const void *data)
     device_class_set_props(dc, vtd_properties);
     dc->hotpluggable = false;
     x86_class->realize = vtd_realize;
+    dc->unrealize = vtd_unrealize;
     x86_class->int_remap = vtd_int_remap;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     dc->desc = "Intel IOMMU (VT-d) DMA Remapping device";
