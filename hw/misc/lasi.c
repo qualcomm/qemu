@@ -249,7 +249,7 @@ static void lasi_set_irq(void *opaque, int irq, int level)
         s->ipr |= bit;
         if ((bit & s->imr) && (s->icr & ICR_BUS_ERROR_BIT) == 0) {
             uint32_t iar = s->iar;
-            stl_be_phys(&address_space_memory, iar & -32, iar & 31);
+            stl_be_phys(&s->as, iar & -32, iar & 31);
         }
     } else {
         /*
@@ -285,10 +285,26 @@ static void lasi_init(Object *obj)
     qdev_init_gpio_in(DEVICE(obj), lasi_set_irq, LASI_IRQS);
 }
 
+static void lasi_realize(DeviceState *dev, Error **errp)
+{
+    LasiState *s = LASI_CHIP(dev);
+
+    address_space_init(&s->as, get_system_memory(), "lasi");
+}
+
+static void lasi_unrealize(DeviceState *dev)
+{
+    LasiState *s = LASI_CHIP(dev);
+
+    address_space_destroy(&s->as);
+}
+
 static void lasi_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    dc->realize = lasi_realize;
+    dc->unrealize = lasi_unrealize;
     device_class_set_legacy_reset(dc, lasi_reset);
     dc->vmsd = &vmstate_lasi;
 }
