@@ -35,7 +35,7 @@
 #include "hw/nvram/fw_cfg.h"
 #include "hw/mem/nvdimm.h"
 #include "qemu/nvdimm-utils.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "trace.h"
 #include "exec/cpu-common.h"
 
@@ -510,23 +510,27 @@ typedef struct NvdimmFuncReadFITOut NvdimmFuncReadFITOut;
 QEMU_BUILD_BUG_ON(sizeof(NvdimmFuncReadFITOut) > NVDIMM_DSM_MEMORY_SIZE);
 
 static void
-nvdimm_dsm_function0(uint32_t supported_func, hwaddr dsm_mem_addr)
+nvdimm_dsm_function0(AddressSpace *as,
+                     uint32_t supported_func, hwaddr dsm_mem_addr)
 {
     NvdimmDsmFunc0Out func0 = {
         .len = cpu_to_le32(sizeof(func0)),
         .supported_func = cpu_to_le32(supported_func),
     };
-    physical_memory_write(dsm_mem_addr, &func0, sizeof(func0));
+    address_space_write(as, dsm_mem_addr, MEMTXATTRS_UNSPECIFIED, &func0,
+                        sizeof(func0));
 }
 
 static void
-nvdimm_dsm_no_payload(uint32_t func_ret_status, hwaddr dsm_mem_addr)
+nvdimm_dsm_no_payload(AddressSpace *as,
+                      uint32_t func_ret_status, hwaddr dsm_mem_addr)
 {
     NvdimmDsmFuncNoPayloadOut out = {
         .len = cpu_to_le32(sizeof(out)),
         .func_ret_status = cpu_to_le32(func_ret_status),
     };
-    physical_memory_write(dsm_mem_addr, &out, sizeof(out));
+    address_space_write(as, dsm_mem_addr, MEMTXATTRS_UNSPECIFIED, &out,
+                        sizeof(out));
 }
 
 #define NVDIMM_DSM_RET_STATUS_SUCCESS        0 /* Success */
@@ -541,6 +545,7 @@ nvdimm_dsm_no_payload(uint32_t func_ret_status, hwaddr dsm_mem_addr)
 static void nvdimm_dsm_func_read_fit(NVDIMMState *state, NvdimmDsmIn *in,
                                      hwaddr dsm_mem_addr)
 {
+    AddressSpace *as = &state->dsm_as;
     NvdimmFitBuffer *fit_buf = &state->fit_buf;
     NvdimmFuncReadFITIn *read_fit;
     NvdimmFuncReadFITOut *read_fit_out;
@@ -581,7 +586,8 @@ exit:
     read_fit_out->func_ret_status = cpu_to_le32(func_ret_status);
     memcpy(read_fit_out->fit, fit->data + read_fit->offset, read_len);
 
-    physical_memory_write(dsm_mem_addr, read_fit_out, size);
+    address_space_write(as, dsm_mem_addr, MEMTXATTRS_UNSPECIFIED, read_fit_out,
+                        size);
 
     g_free(read_fit_out);
 }
@@ -590,32 +596,34 @@ static void
 nvdimm_dsm_handle_reserved_root_method(NVDIMMState *state,
                                        NvdimmDsmIn *in, hwaddr dsm_mem_addr)
 {
+    AddressSpace *as = &state->dsm_as;
     switch (in->function) {
     case 0x0:
-        nvdimm_dsm_function0(0x1 | 1 << 1 /* Read FIT */, dsm_mem_addr);
+        nvdimm_dsm_function0(as, 0x1 | 1 << 1 /* Read FIT */, dsm_mem_addr);
         return;
     case 0x1 /* Read FIT */:
         nvdimm_dsm_func_read_fit(state, in, dsm_mem_addr);
         return;
     }
 
-    nvdimm_dsm_no_payload(NVDIMM_DSM_RET_STATUS_UNSUPPORT, dsm_mem_addr);
+    nvdimm_dsm_no_payload(as, NVDIMM_DSM_RET_STATUS_UNSUPPORT, dsm_mem_addr);
 }
 
-static void nvdimm_dsm_root(NvdimmDsmIn *in, hwaddr dsm_mem_addr)
+static void nvdimm_dsm_root(AddressSpace *as,
+                            NvdimmDsmIn *in, hwaddr dsm_mem_addr)
 {
     /*
      * function 0 is called to inquire which functions are supported by
      * OSPM
      */
     if (!in->function) {
-        nvdimm_dsm_function0(0 /* No function supported other than
-                                  function 0 */, dsm_mem_addr);
+        /* No function supported other than function 0 */
+        nvdimm_dsm_function0(as, 0, dsm_mem_addr);
         return;
     }
 
     /* No function except function 0 is supported yet. */
-    nvdimm_dsm_no_payload(NVDIMM_DSM_RET_STATUS_UNSUPPORT, dsm_mem_addr);
+    nvdimm_dsm_no_payload(as, NVDIMM_DSM_RET_STATUS_UNSUPPORT, dsm_mem_addr);
 }
 
 /*
@@ -651,7 +659,8 @@ static uint32_t nvdimm_get_max_xfer_label_size(void)
  * It gets the size of Namespace Label data area and the max data size
  * that Get/Set Namespace Label Data functions can transfer.
  */
-static void nvdimm_dsm_label_size(NVDIMMDevice *nvdimm, hwaddr dsm_mem_addr)
+static void nvdimm_dsm_label_size(AddressSpace *as,
+                                  NVDIMMDevice *nvdimm, hwaddr dsm_mem_addr)
 {
     NvdimmFuncGetLabelSizeOut label_size_out = {
         .len = cpu_to_le32(sizeof(label_size_out)),
@@ -667,8 +676,8 @@ static void nvdimm_dsm_label_size(NVDIMMDevice *nvdimm, hwaddr dsm_mem_addr)
     label_size_out.label_size = cpu_to_le32(label_size);
     label_size_out.max_xfer = cpu_to_le32(mxfer);
 
-    physical_memory_write(dsm_mem_addr, &label_size_out,
-                              sizeof(label_size_out));
+    address_space_write(as, dsm_mem_addr, MEMTXATTRS_UNSPECIFIED,
+                        &label_size_out, sizeof(label_size_out));
 }
 
 static uint32_t nvdimm_rw_label_data_check(NVDIMMDevice *nvdimm,
@@ -703,7 +712,8 @@ static uint32_t nvdimm_rw_label_data_check(NVDIMMDevice *nvdimm,
 /*
  * DSM Spec Rev1 4.5 Get Namespace Label Data (Function Index 5).
  */
-static void nvdimm_dsm_get_label_data(NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
+static void nvdimm_dsm_get_label_data(AddressSpace *as,
+                                      NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
                                       hwaddr dsm_mem_addr)
 {
     NVDIMMClass *nvc = NVDIMM_GET_CLASS(nvdimm);
@@ -722,7 +732,7 @@ static void nvdimm_dsm_get_label_data(NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
     status = nvdimm_rw_label_data_check(nvdimm, get_label_data->offset,
                                         get_label_data->length, false);
     if (status != NVDIMM_DSM_RET_STATUS_SUCCESS) {
-        nvdimm_dsm_no_payload(status, dsm_mem_addr);
+        nvdimm_dsm_no_payload(as, status, dsm_mem_addr);
         return;
     }
 
@@ -736,14 +746,16 @@ static void nvdimm_dsm_get_label_data(NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
     nvc->read_label_data(nvdimm, get_label_data_out->out_buf,
                          get_label_data->length, get_label_data->offset);
 
-    physical_memory_write(dsm_mem_addr, get_label_data_out, size);
+    address_space_write(as, dsm_mem_addr, MEMTXATTRS_UNSPECIFIED,
+                        get_label_data_out, size);
     g_free(get_label_data_out);
 }
 
 /*
  * DSM Spec Rev1 4.6 Set Namespace Label Data (Function Index 6).
  */
-static void nvdimm_dsm_set_label_data(NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
+static void nvdimm_dsm_set_label_data(AddressSpace *as,
+                                      NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
                                       hwaddr dsm_mem_addr)
 {
     NVDIMMClass *nvc = NVDIMM_GET_CLASS(nvdimm);
@@ -761,7 +773,7 @@ static void nvdimm_dsm_set_label_data(NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
     status = nvdimm_rw_label_data_check(nvdimm, set_label_data->offset,
                                         set_label_data->length, true);
     if (status != NVDIMM_DSM_RET_STATUS_SUCCESS) {
-        nvdimm_dsm_no_payload(status, dsm_mem_addr);
+        nvdimm_dsm_no_payload(as, status, dsm_mem_addr);
         return;
     }
 
@@ -770,10 +782,11 @@ static void nvdimm_dsm_set_label_data(NVDIMMDevice *nvdimm, NvdimmDsmIn *in,
 
     nvc->write_label_data(nvdimm, set_label_data->in_buf,
                           set_label_data->length, set_label_data->offset);
-    nvdimm_dsm_no_payload(NVDIMM_DSM_RET_STATUS_SUCCESS, dsm_mem_addr);
+    nvdimm_dsm_no_payload(as, NVDIMM_DSM_RET_STATUS_SUCCESS, dsm_mem_addr);
 }
 
-static void nvdimm_dsm_device(NvdimmDsmIn *in, hwaddr dsm_mem_addr)
+static void nvdimm_dsm_device(AddressSpace *as,
+                              NvdimmDsmIn *in, hwaddr dsm_mem_addr)
 {
     NVDIMMDevice *nvdimm = nvdimm_get_device_by_handle(in->handle);
 
@@ -789,12 +802,12 @@ static void nvdimm_dsm_device(NvdimmDsmIn *in, hwaddr dsm_mem_addr)
                               1 << 5 /* Get Namespace Label Data */ |
                               1 << 6 /* Set Namespace Label Data */;
         }
-        nvdimm_dsm_function0(supported_func, dsm_mem_addr);
+        nvdimm_dsm_function0(as, supported_func, dsm_mem_addr);
         return;
     }
 
     if (!nvdimm) {
-        nvdimm_dsm_no_payload(NVDIMM_DSM_RET_STATUS_NOMEMDEV,
+        nvdimm_dsm_no_payload(as, NVDIMM_DSM_RET_STATUS_NOMEMDEV,
                               dsm_mem_addr);
         return;
     }
@@ -803,25 +816,25 @@ static void nvdimm_dsm_device(NvdimmDsmIn *in, hwaddr dsm_mem_addr)
     switch (in->function) {
     case 4 /* Get Namespace Label Size */:
         if (nvdimm->label_size) {
-            nvdimm_dsm_label_size(nvdimm, dsm_mem_addr);
+            nvdimm_dsm_label_size(as, nvdimm, dsm_mem_addr);
             return;
         }
         break;
     case 5 /* Get Namespace Label Data */:
         if (nvdimm->label_size) {
-            nvdimm_dsm_get_label_data(nvdimm, in, dsm_mem_addr);
+            nvdimm_dsm_get_label_data(as, nvdimm, in, dsm_mem_addr);
             return;
         }
         break;
     case 0x6 /* Set Namespace Label Data */:
         if (nvdimm->label_size) {
-            nvdimm_dsm_set_label_data(nvdimm, in, dsm_mem_addr);
+            nvdimm_dsm_set_label_data(as, nvdimm, in, dsm_mem_addr);
             return;
         }
         break;
     }
 
-    nvdimm_dsm_no_payload(NVDIMM_DSM_RET_STATUS_UNSUPPORT, dsm_mem_addr);
+    nvdimm_dsm_no_payload(as, NVDIMM_DSM_RET_STATUS_UNSUPPORT, dsm_mem_addr);
 }
 
 static uint64_t
@@ -835,6 +848,7 @@ static void
 nvdimm_dsm_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
 {
     NVDIMMState *state = opaque;
+    AddressSpace *as = &state->dsm_as;
     NvdimmDsmIn *in;
     hwaddr dsm_mem_addr = val;
 
@@ -846,7 +860,8 @@ nvdimm_dsm_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
      * this by copying DSM memory to QEMU local memory.
      */
     in = g_new(NvdimmDsmIn, 1);
-    physical_memory_read(dsm_mem_addr, in, sizeof(*in));
+    address_space_read(as, dsm_mem_addr, MEMTXATTRS_UNSPECIFIED, in,
+                       sizeof(*in));
 
     in->revision = le32_to_cpu(in->revision);
     in->function = le32_to_cpu(in->function);
@@ -856,7 +871,8 @@ nvdimm_dsm_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
 
     if (in->revision != 0x1 /* Currently we only support DSM Spec Rev1. */) {
         trace_acpi_nvdimm_invalid_revision(in->revision);
-        nvdimm_dsm_no_payload(NVDIMM_DSM_RET_STATUS_UNSUPPORT, dsm_mem_addr);
+        nvdimm_dsm_no_payload(as, NVDIMM_DSM_RET_STATUS_UNSUPPORT,
+                              dsm_mem_addr);
         goto exit;
     }
 
@@ -867,11 +883,11 @@ nvdimm_dsm_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
 
      /* Handle 0 is reserved for NVDIMM Root Device. */
     if (!in->handle) {
-        nvdimm_dsm_root(in, dsm_mem_addr);
+        nvdimm_dsm_root(as, in, dsm_mem_addr);
         goto exit;
     }
 
-    nvdimm_dsm_device(in, dsm_mem_addr);
+    nvdimm_dsm_device(as, in, dsm_mem_addr);
 
 exit:
     g_free(in);
@@ -899,6 +915,7 @@ void nvdimm_init_acpi_state(NVDIMMState *state, MemoryRegion *io,
                             FWCfgState *fw_cfg, Object *owner)
 {
     state->dsm_io = dsm_io;
+    address_space_init(&state->dsm_as, get_system_memory(), "nvdimm-dsm");
     memory_region_init_io(&state->io_mr, owner, &nvdimm_dsm_ops, state,
                           "nvdimm-acpi-io", dsm_io.bit_width >> 3);
     memory_region_add_subregion(io, dsm_io.address, &state->io_mr);
