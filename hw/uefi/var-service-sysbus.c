@@ -67,11 +67,19 @@ static void uefi_vars_sysbus_realize(DeviceState *dev, Error **errp)
     uefi_vars_realize(&uv->state, errp);
 }
 
+static void uefi_vars_sysbus_unrealize(DeviceState *dev)
+{
+    uefi_vars_sysbus_state *uv = UEFI_VARS_SYSBUS(dev);
+
+    uefi_vars_unrealize(&uv->state);
+}
+
 static void uefi_vars_sysbus_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = uefi_vars_sysbus_realize;
+    dc->unrealize = uefi_vars_sysbus_unrealize;
     dc->vmsd = &vmstate_uefi_vars_sysbus;
     dc->user_creatable = true;
     device_class_set_legacy_reset(dc, uefi_vars_sysbus_reset);
