@@ -375,6 +375,7 @@ struct EHCISysBusState {
     /*< public >*/
 
     EHCIState ehci;
+    AddressSpace dma_as;
 };
 
 struct SysBusEHCIClass {
