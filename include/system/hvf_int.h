@@ -15,6 +15,7 @@
 #include "exec/vaddr.h"
 #include "gdbstub/enums.h"
 #include "qom/object.h"
+#include "system/memory.h"
 #include "accel/accel-ops.h"
 
 #ifdef __aarch64__
@@ -40,6 +41,8 @@ struct HVFState {
     hvf_vcpu_caps *hvf_caps;
     uint64_t vtimer_offset;
     QTAILQ_HEAD(, hvf_sw_breakpoint) hvf_sw_breakpoints;
+    /* address space tracked by the memory listener */
+    AddressSpace memory_as;
 };
 extern HVFState *hvf_state;
 
