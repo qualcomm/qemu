@@ -138,6 +138,8 @@ struct NVDIMMState {
 
     /* the IO region used by OSPM to transfer control to QEMU. */
     MemoryRegion io_mr;
+    /* address space used to access the DSM memory buffer */
+    AddressSpace dsm_as;
 
     /*
      * Platform capabilities, section 5.2.25.9 of ACPI 6.2 Errata A
