@@ -289,6 +289,7 @@ extern const PropertyInfo css_devid_ro_propinfo;
 SubchDev *css_create_sch(CssDevId bus_id, Error **errp);
 
 /** Turn on css migration */
+void css_init_address_space(void);
 void css_register_vmstate(void);
 
 
