@@ -368,9 +368,9 @@ static void fw_cfg_dma_transfer(FWCfgState *s)
     dma_addr = s->dma_addr;
     s->dma_addr = 0;
 
-    if (dma_memory_read(s->dma_as, dma_addr,
+    if (dma_memory_read(&s->dma_as, dma_addr,
                         &dma, sizeof(dma), MEMTXATTRS_UNSPECIFIED)) {
-        stl_be_dma(s->dma_as, dma_addr + offsetof(FWCfgDmaAccess, control),
+        stl_be_dma(&s->dma_as, dma_addr + offsetof(FWCfgDmaAccess, control),
                    FW_CFG_DMA_CTL_ERROR, MEMTXATTRS_UNSPECIFIED);
         return;
     }
@@ -411,7 +411,7 @@ static void fw_cfg_dma_transfer(FWCfgState *s)
              * tested before.
              */
             if (read) {
-                if (dma_memory_set(s->dma_as, dma.address, 0, len,
+                if (dma_memory_set(&s->dma_as, dma.address, 0, len,
                                    MEMTXATTRS_UNSPECIFIED)) {
                     dma.control |= FW_CFG_DMA_CTL_ERROR;
                 }
@@ -430,7 +430,7 @@ static void fw_cfg_dma_transfer(FWCfgState *s)
              * tested before.
              */
             if (read) {
-                if (dma_memory_write(s->dma_as, dma.address,
+                if (dma_memory_write(&s->dma_as, dma.address,
                                      &e->data[s->cur_offset], len,
                                      MEMTXATTRS_UNSPECIFIED)) {
                     dma.control |= FW_CFG_DMA_CTL_ERROR;
@@ -439,7 +439,7 @@ static void fw_cfg_dma_transfer(FWCfgState *s)
             if (write) {
                 if (!e->allow_write ||
                     len != dma.length ||
-                    dma_memory_read(s->dma_as, dma.address,
+                    dma_memory_read(&s->dma_as, dma.address,
                                     &e->data[s->cur_offset], len,
                                     MEMTXATTRS_UNSPECIFIED)) {
                     dma.control |= FW_CFG_DMA_CTL_ERROR;
@@ -456,7 +456,7 @@ static void fw_cfg_dma_transfer(FWCfgState *s)
 
     }
 
-    stl_be_dma(s->dma_as, dma_addr + offsetof(FWCfgDmaAccess, control),
+    stl_be_dma(&s->dma_as, dma_addr + offsetof(FWCfgDmaAccess, control),
                 dma.control, MEMTXATTRS_UNSPECIFIED);
 
     trace_fw_cfg_read(s, 0);
@@ -1041,17 +1041,28 @@ static void fw_cfg_common_realize(DeviceState *dev, Error **errp)
 
     s->machine_ready.notify = fw_cfg_machine_ready;
     qemu_add_machine_init_done_notifier(&s->machine_ready);
+
+    if (s->dma_enabled) {
+        address_space_init(&s->dma_as, get_system_memory(), "fw_cfg-dma");
+    }
 }
 
-FWCfgState *fw_cfg_init_io_dma(uint32_t iobase, AddressSpace *dma_as)
+static void fw_cfg_common_unrealize(DeviceState *dev)
+{
+    FWCfgState *s = FW_CFG(dev);
+
+    if (s->dma_enabled) {
+        address_space_destroy(&s->dma_as);
+    }
+}
+
+FWCfgState *fw_cfg_init_io_dma(uint32_t iobase)
 {
     DeviceState *dev;
     SysBusDevice *sbd;
     FWCfgIoState *ios;
     FWCfgState *s;
     MemoryRegion *iomem = get_system_io();
-
-    assert(dma_as);
 
     dev = qdev_new(TYPE_FW_CFG_IO);
 
@@ -1067,7 +1078,6 @@ FWCfgState *fw_cfg_init_io_dma(uint32_t iobase, AddressSpace *dma_as)
 
     if (s->dma_enabled) {
         /* 64 bits for the address field */
-        s->dma_as = dma_as;
         s->dma_addr = 0;
         /* DMA register ioport is always at base + 4 */
         memory_region_add_subregion(iomem, iobase + 4, &s->dma_iomem);
@@ -1078,12 +1088,12 @@ FWCfgState *fw_cfg_init_io_dma(uint32_t iobase, AddressSpace *dma_as)
 
 static FWCfgState *fw_cfg_init_mem_internal(hwaddr ctl_addr,
                                             hwaddr data_addr, uint32_t data_width,
-                                            hwaddr dma_addr, AddressSpace *dma_as)
+                                            hwaddr dma_addr)
 {
     DeviceState *dev;
     SysBusDevice *sbd;
     FWCfgState *s;
-    bool dma_requested = dma_addr && dma_as;
+    bool dma_requested = dma_addr;
 
     dev = qdev_new(TYPE_FW_CFG_MEM);
     qdev_prop_set_uint32(dev, "data_width", data_width);
@@ -1102,7 +1112,6 @@ static FWCfgState *fw_cfg_init_mem_internal(hwaddr ctl_addr,
     s = FW_CFG(dev);
 
     if (s->dma_enabled) {
-        s->dma_as = dma_as;
         s->dma_addr = 0;
         sysbus_mmio_map(sbd, 2, dma_addr);
     }
@@ -1110,17 +1119,16 @@ static FWCfgState *fw_cfg_init_mem_internal(hwaddr ctl_addr,
     return s;
 }
 
-FWCfgState *fw_cfg_init_mem_dma(hwaddr base_addr, AddressSpace *dma_as)
+FWCfgState *fw_cfg_init_mem_dma(hwaddr base_addr)
 {
-    assert(dma_as);
     return fw_cfg_init_mem_internal(base_addr + 8, base_addr, 8,
-                                    base_addr + 16, dma_as);
+                                    base_addr + 16);
 }
 
 FWCfgState *fw_cfg_init_mem_nodma(hwaddr ctl_addr, hwaddr data_addr,
                                   unsigned data_width)
 {
-    return fw_cfg_init_mem_internal(ctl_addr, data_addr, data_width, 0, NULL);
+    return fw_cfg_init_mem_internal(ctl_addr, data_addr, data_width, 0);
 }
 
 
@@ -1265,6 +1273,7 @@ static void fw_cfg_io_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = fw_cfg_io_realize;
+    dc->unrealize = fw_cfg_common_unrealize;
     device_class_set_props(dc, fw_cfg_io_properties);
 }
 
@@ -1326,6 +1335,7 @@ static void fw_cfg_mem_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = fw_cfg_mem_realize;
+    dc->unrealize = fw_cfg_common_unrealize;
     device_class_set_props(dc, fw_cfg_mem_properties);
 }
 
