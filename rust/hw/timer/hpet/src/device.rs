@@ -6,7 +6,7 @@ use std::{
     ffi::CStr,
     mem::MaybeUninit,
     pin::Pin,
-    ptr::{addr_of_mut, null_mut, NonNull},
+    ptr::{null_mut, NonNull},
     slice::from_ref,
 };
 
@@ -15,11 +15,7 @@ use common::prelude::*;
 use hwcore::prelude::*;
 use migration::{self, prelude::*, ToMigrationStateShared};
 use qom::prelude::*;
-use system::{
-    bindings::{address_space_memory, address_space_stl_le},
-    prelude::*,
-    MEMTXATTRS_UNSPECIFIED,
-};
+use system::{bindings::address_space_stl_le, prelude::*, MEMTXATTRS_UNSPECIFIED};
 use util::prelude::*;
 
 use crate::fw_cfg::HPETFwConfig;
@@ -331,7 +327,7 @@ impl HPETTimer {
                 // the parameters are valid.
                 unsafe {
                     address_space_stl_le(
-                        addr_of_mut!(address_space_memory),
+                        self.get_state().as_.as_mut_ptr(),
                         tn_regs.fsb >> 32,  // Timer N FSB int addr
                         tn_regs.fsb as u32, // Timer N FSB int value, truncate!
                         MEMTXATTRS_UNSPECIFIED,
@@ -618,6 +614,8 @@ impl HPETRegisters {
 pub struct HPETState {
     parent_obj: ParentField<SysBusDevice>,
     iomem: MemoryRegion,
+    /// Address space used to deliver FSB interrupts.
+    as_: AddressSpace,
     regs: Migratable<BqlRefCell<HPETRegisters>>,
 
     // Internal state
@@ -775,6 +773,8 @@ impl HPETState {
         // Only consider members with more complex structures. C has already
         // initialized memory to all zeros - simple types (bool/u32/usize) can
         // rely on this without explicit initialization.
+        // SAFETY: the address space is initialized at realize time.
+        uninit_field_mut!(*this, as_).write(unsafe { AddressSpace::uninit() });
         uninit_field_mut!(*this, regs).write(Default::default());
         uninit_field_mut!(*this, hpet_offset_migration).write(Default::default());
         // Set null_mut for now and post_init() will fill it.
@@ -816,7 +816,19 @@ impl HPETState {
 
         self.init_gpio_in(2, HPETState::handle_legacy_irq);
         self.init_gpio_out(from_ref(&self.pit_enabled));
+        // SAFETY: the address space is initialized only once, and stays
+        // in the device state until unrealize.
+        unsafe {
+            self.as_.init_system_memory(c"hpet");
+        }
         Ok(())
+    }
+
+    fn unrealize(&self) {
+        // SAFETY: the address space was initialized at realize time.
+        unsafe {
+            self.as_.destroy();
+        }
     }
 
     fn reset_hold(&self, _type: ResetType) {
@@ -1121,6 +1133,7 @@ const VMSTATE_HPET: VMStateDescription<HPETState> =
 impl DeviceImpl for HPETState {
     const VMSTATE: Option<VMStateDescription<Self>> = Some(VMSTATE_HPET);
     const REALIZE: Option<fn(&Self) -> util::Result<()>> = Some(Self::realize);
+    const UNREALIZE: Option<fn(&Self)> = Some(Self::unrealize);
 }
 
 impl ResettablePhasesImpl for HPETState {
