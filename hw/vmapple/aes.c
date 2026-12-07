@@ -120,6 +120,7 @@ struct AESState {
     MemoryRegion iomem1;
     MemoryRegion iomem2;
     AddressSpace *as;
+    AddressSpace dma_as;
 
     uint32_t status;
     uint32_t q_status;
@@ -383,7 +384,7 @@ static bool cmd_store_iv(AESState *s)
     }
 
     addr |= ((uint64_t)cmd << 32) & 0xff00000000ULL;
-    dma_result = dma_memory_write(&address_space_memory, addr,
+    dma_result = dma_memory_write(s->as, addr,
                                   &s->iv[ctxt].iv, sizeof(s->iv[ctxt].iv),
                                   MEMTXATTRS_UNSPECIFIED);
 
@@ -555,13 +556,30 @@ static void aes_init(Object *obj)
     sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem1);
     sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem2);
     sysbus_init_irq(SYS_BUS_DEVICE(s), &s->irq);
-    s->as = &address_space_memory;
+}
+
+static void aes_realize(DeviceState *dev, Error **errp)
+{
+    AESState *s = APPLE_AES(dev);
+
+    address_space_init(&s->dma_as, get_system_memory(), "apple-aes");
+    s->as = &s->dma_as;
+}
+
+static void aes_unrealize(DeviceState *dev)
+{
+    AESState *s = APPLE_AES(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static void aes_class_init(ObjectClass *klass, const void *data)
 {
+    DeviceClass *dc = DEVICE_CLASS(klass);
     ResettableClass *rc = RESETTABLE_CLASS(klass);
 
+    dc->realize = aes_realize;
+    dc->unrealize = aes_unrealize;
     rc->phases.hold = aes_reset;
 }
 
