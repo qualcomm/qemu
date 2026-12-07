@@ -3071,6 +3071,22 @@ bool pci_device_iommu_msi_direct_gpa(PCIDevice *dev, hwaddr *out_doorbell)
     return false;
 }
 
+/*
+ * Address space used by PCI devices which are not behind an IOMMU. It is
+ * shared by all of them, so that users grouping devices by address space
+ * (like VFIO containers) keep doing so. It lives as long as QEMU.
+ */
+static AddressSpace *pci_system_address_space(void)
+{
+    static AddressSpace *as;
+
+    if (!as) {
+        as = g_new0(AddressSpace, 1);
+        address_space_init(as, get_system_memory(), "pci-system-memory");
+    }
+    return as;
+}
+
 AddressSpace *pci_device_iommu_address_space(PCIDevice *dev)
 {
     PCIBus *bus;
@@ -3082,7 +3098,7 @@ AddressSpace *pci_device_iommu_address_space(PCIDevice *dev)
         return iommu_bus->iommu_ops->get_address_space(bus,
                                  iommu_bus->iommu_opaque, devfn);
     }
-    return &address_space_memory;
+    return pci_system_address_space();
 }
 
 int pci_iommu_init_iotlb_notifier(PCIDevice *dev, IOMMUNotifier *n,
