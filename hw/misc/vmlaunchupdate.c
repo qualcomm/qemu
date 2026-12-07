@@ -12,7 +12,7 @@
 #include "qemu/osdep.h"
 #include "qapi/error.h"
 #include "qemu/module.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "qemu/target-info-qapi.h"
 #include "hw/nvram/fw_cfg.h"
@@ -93,8 +93,9 @@ static int process_x86_igvm(VMLaunchUpdateState *s,
     }
 
     len = (hwaddr) fw_image_size;
-    image_addr_ptr = physical_memory_map((hwaddr) fw_image_addr,
-                                         (hwaddr *) &len, 0);
+    image_addr_ptr = address_space_map(&s->as, (hwaddr) fw_image_addr,
+                                       (hwaddr *) &len, 0,
+                                       MEMTXATTRS_UNSPECIFIED);
 
     if (!image_addr_ptr || (len < fw_image_size)) {
         warn_report("vmlaunchupdate: Invalid guest addresses.");
@@ -115,13 +116,13 @@ static int process_x86_igvm(VMLaunchUpdateState *s,
     /* set new context */
     igvmc->file = igvm;
 
-    physical_memory_unmap(image_addr_ptr, len, 0, 0);
+    address_space_unmap(&s->as, image_addr_ptr, len, 0, 0);
     info_report("vmlaunchupdate: new IGVM context set.");
 
     return 0;
  err:
     if (image_addr_ptr) {
-        physical_memory_unmap(image_addr_ptr, len, 0, 0);
+        address_space_unmap(&s->as, image_addr_ptr, len, 0, 0);
     }
     return -1;
 }
@@ -296,6 +297,14 @@ static void vm_launchupdate_realize(DeviceState *dev, Error **errp)
      * not plugged to a bus (which, as its QOM parent, would reset it).
      */
     qemu_register_resettable(OBJECT(s));
+    address_space_init(&s->as, get_system_memory(), "vmlaunchupdate");
+}
+
+static void vm_launchupdate_unrealize(DeviceState *dev)
+{
+    VMLaunchUpdateState *s = VMLAUNCHUPDATE(dev);
+
+    address_space_destroy(&s->as);
 }
 
 static void vm_launchupdate_finalize(Object *obj)
@@ -313,6 +322,7 @@ static void vmlaunchupdate_device_class_init(ObjectClass *klass,
     /* we are not interested in migration - so no need to populate dc->vmsd */
     dc->desc = "VM launch state update device";
     dc->realize = vm_launchupdate_realize;
+    dc->unrealize = vm_launchupdate_unrealize;
     dc->hotpluggable = false;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     rc->phases.enter = vmlaunch_reset_enter;
