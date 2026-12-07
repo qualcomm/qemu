@@ -159,25 +159,27 @@ static uint8_t guest_byte_from_bitmap(unsigned long *bitmap, long bitmap_offset)
     return entry;
 }
 
-static target_ulong vector_addr(target_ulong table_addr, int vector)
+static target_ulong vector_addr(AddressSpace *as, target_ulong table_addr,
+                                int vector)
 {
     uint16_t vector_count, vector_len;
     int i;
 
-    vector_count = ldub_phys(&address_space_memory, table_addr) + 1;
+    vector_count = ldub_phys(as, table_addr) + 1;
     if (vector > vector_count) {
         return 0;
     }
     table_addr++; /* skip nr option vectors */
 
     for (i = 0; i < vector - 1; i++) {
-        vector_len = ldub_phys(&address_space_memory, table_addr) + 1;
+        vector_len = ldub_phys(as, table_addr) + 1;
         table_addr += vector_len + 1; /* bit-vector + length byte */
     }
     return table_addr;
 }
 
-SpaprOptionVector *spapr_ovec_parse_vector(target_ulong table_addr, int vector)
+SpaprOptionVector *spapr_ovec_parse_vector(AddressSpace *as,
+                                           target_ulong table_addr, int vector)
 {
     SpaprOptionVector *ov;
     target_ulong addr;
@@ -187,18 +189,18 @@ SpaprOptionVector *spapr_ovec_parse_vector(target_ulong table_addr, int vector)
     g_assert(table_addr);
     g_assert(vector >= 1);      /* vector numbering starts at 1 */
 
-    addr = vector_addr(table_addr, vector);
+    addr = vector_addr(as, table_addr, vector);
     if (!addr) {
         /* specified vector isn't present */
         return NULL;
     }
 
-    vector_len = ldub_phys(&address_space_memory, addr++) + 1;
+    vector_len = ldub_phys(as, addr++) + 1;
     g_assert(vector_len <= OV_MAXBYTES);
     ov = spapr_ovec_new();
 
     for (i = 0; i < vector_len; i++) {
-        uint8_t entry = ldub_phys(&address_space_memory, addr + i);
+        uint8_t entry = ldub_phys(as, addr + i);
         if (entry) {
             trace_spapr_ovec_parse_vector(vector, i + 1, vector_len, entry);
             guest_byte_to_bitmap(entry, ov->bitmap, i * BITS_PER_BYTE);
