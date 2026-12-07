@@ -13,7 +13,7 @@
 
 #ifndef CONFIG_USER_ONLY
 
-#include "system/physmem.h"
+#include "system/memory.h"
 
 #ifdef QEMU_GENERATE
 #define GET_SSR_FIELD(RES, FIELD) \
@@ -60,7 +60,8 @@
   const uintptr_t rs = ((unsigned long)(unsigned)(SRC1)) & 0x7ff; \
   const uintptr_t rt = ((unsigned long)(unsigned)(SRC2)) << 11; \
   const uintptr_t addr = rs + rt;         \
-  physical_memory_read(addr, &DST, sizeof(uint32_t)); \
+  address_space_read(env_cpu(env)->as, addr, MEMTXATTRS_UNSPECIFIED, \
+                     &DST, sizeof(uint32_t)); \
 }
 
 #define fPOW2_HELP_ROUNDUP(VAL) \
