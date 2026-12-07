@@ -30,7 +30,6 @@
 #include "qemu/error-report.h"
 #include "system/address-spaces.h"
 #include "system/dma.h"
-#include "system/physmem.h"
 #include "system/runstate.h"
 #include "exec/cpu-common.h"
 #include "trace.h"
@@ -180,7 +179,7 @@ static void htif_handle_tohost_write(HTIFState *s, uint64_t val_written)
                     }
                     uint64_t sig_len = end_sig_addr - begin_sig_addr;
                     char *sig_data = g_malloc(sig_len);
-                    dma_memory_read(&address_space_memory, begin_sig_addr,
+                    dma_memory_read(&s->as, begin_sig_addr,
                                     sig_data, sig_len, MEMTXATTRS_UNSPECIFIED);
                     FILE *signature = fopen(sig_file, "w");
                     if (signature == NULL) {
@@ -210,12 +209,14 @@ static void htif_handle_tohost_write(HTIFState *s, uint64_t val_written)
                 return;
             } else {
                 uint64_t syscall[8];
-                physical_memory_read(payload, syscall, sizeof(syscall));
+                address_space_read(&s->as, payload, MEMTXATTRS_UNSPECIFIED,
+                                   syscall, sizeof(syscall));
                 if (le64_to_cpu(syscall[0]) == PK_SYS_WRITE &&
                     le64_to_cpu(syscall[1]) == HTIF_DEV_CONSOLE &&
                     le64_to_cpu(syscall[3]) == HTIF_CONSOLE_CMD_PUTC) {
                     uint8_t ch;
-                    physical_memory_read(le64_to_cpu(syscall[2]), &ch, 1);
+                    address_space_read(&s->as, le64_to_cpu(syscall[2]),
+                                       MEMTXATTRS_UNSPECIFIED, &ch, 1);
                     /*
                      * XXX this blocks entire thread. Rewrite to use
                      * qemu_chr_fe_write and background I/O callbacks
@@ -359,6 +360,7 @@ HTIFState *htif_mm_init(MemoryRegion *address_space, Chardev *chr,
     qemu_chr_fe_set_handlers(&s->chr, htif_can_recv, htif_recv, htif_event,
         htif_be_change, s, NULL, true);
 
+    address_space_init(&s->as, get_system_memory(), TYPE_HTIF_UART);
     memory_region_init_io(&s->mmio, NULL, &htif_mm_ops, s,
                           TYPE_HTIF_UART, size);
     memory_region_add_subregion_overlap(address_space, base,
