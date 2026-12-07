@@ -574,7 +574,8 @@ static int mshv_init(AccelState *as, MachineState *ms)
 
     mshv_init_irq_routing(s);
 
-    register_mshv_memory_listener(s, &s->memory_listener, &address_space_memory,
+    address_space_init(&s->memory_as, get_system_memory(), "mshv-memory");
+    register_mshv_memory_listener(s, &s->memory_listener, &s->memory_as,
                                   0, "mshv-memory");
     memory_listener_register(&mshv_io_listener, &address_space_io);
 
