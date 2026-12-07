@@ -322,6 +322,7 @@ static void ccw_init(MachineState *machine)
     ret = css_create_css_image(VIRTUAL_CSSID, true);
     assert(ret == 0);
 
+    css_init_address_space();
     css_register_vmstate();
 
     /* Create VirtIO network adapters */
