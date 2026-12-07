@@ -2115,7 +2115,7 @@ uint64_t HELPER(iske)(CPUS390XState *env, uint64_t r2)
     int rc;
 
     addr = mmu_real2abs(env, addr);
-    if (!mmu_absolute_addr_valid(addr, false)) {
+    if (!mmu_absolute_addr_valid(env, addr, false)) {
         tcg_s390_program_interrupt(env, PGM_ADDRESSING, GETPC());
     }
 
@@ -2143,7 +2143,7 @@ void HELPER(sske)(CPUS390XState *env, uint64_t r1, uint64_t r2)
     uint8_t key;
 
     addr = mmu_real2abs(env, addr);
-    if (!mmu_absolute_addr_valid(addr, false)) {
+    if (!mmu_absolute_addr_valid(env, addr, false)) {
         tcg_s390_program_interrupt(env, PGM_ADDRESSING, GETPC());
     }
 
@@ -2174,7 +2174,7 @@ uint32_t HELPER(rrbe)(CPUS390XState *env, uint64_t r2)
     int rc;
 
     addr = mmu_real2abs(env, addr);
-    if (!mmu_absolute_addr_valid(addr, false)) {
+    if (!mmu_absolute_addr_valid(env, addr, false)) {
         tcg_s390_program_interrupt(env, PGM_ADDRESSING, GETPC());
     }
 

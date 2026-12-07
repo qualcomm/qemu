@@ -31,9 +31,10 @@
 #include "crypto/x509-utils.h"
 
 
-static inline bool diag_parm_addr_valid(uint64_t addr, size_t size, bool write)
+static inline bool diag_parm_addr_valid(CPUS390XState *env, uint64_t addr,
+                                        size_t size, bool write)
 {
-    return address_space_access_valid(&address_space_memory, addr,
+    return address_space_access_valid(env_cpu(env)->as, addr,
                                       size, write, MEMTXATTRS_UNSPECIFIED);
 }
 
@@ -76,7 +77,7 @@ static int diag308_parm_check(CPUS390XState *env, uint64_t r1, uint64_t addr,
         s390_program_interrupt(env, PGM_SPECIFICATION, ra);
         return -1;
     }
-    if (!diag_parm_addr_valid(addr, sizeof(IplParameterBlock), write)) {
+    if (!diag_parm_addr_valid(env, addr, sizeof(IplParameterBlock), write)) {
         s390_program_interrupt(env, PGM_ADDRESSING, ra);
         return -1;
     }
@@ -152,7 +153,8 @@ bool handle_diag_308(CPUS390XState *env, uint64_t r1, uint64_t r3, uintptr_t ra)
         }
         s390_ipl_read(env, addr, iplb, be32_to_cpu(iplb->len));
 
-        valid = subcode == DIAG308_PV_SET ? iplb_valid_pv(iplb) : iplb_valid(iplb);
+        valid = subcode == DIAG308_PV_SET ?
+                iplb_valid_pv(env_cpu(env)->as, iplb) : iplb_valid(iplb);
         if (!valid) {
             if (subcode == DIAG308_SET && iplb->pbt == S390_IPL_TYPE_QEMU_SCSI) {
                 s390_rebuild_iplb(iplb->devno, iplb);
@@ -592,7 +594,8 @@ void handle_diag_320(CPUS390XState *env, uint64_t r1, uint64_t r3, uintptr_t ra)
             return;
         }
 
-        if (!diag_parm_addr_valid(addr, sizeof(VCStorageSizeBlock), true)) {
+        if (!diag_parm_addr_valid(env, addr, sizeof(VCStorageSizeBlock),
+                                  true)) {
             s390_program_interrupt(env, PGM_ADDRESSING, ra);
             return;
         }
@@ -744,7 +747,8 @@ void handle_diag_508(CPUS390XState *env, uint64_t r1, uint64_t r3, uintptr_t ra)
         rc = DIAG_508_SUBC_SIG_VERIF;
         break;
     case DIAG_508_SUBC_SIG_VERIF:
-        if (!diag_parm_addr_valid(addr, sizeof(Diag508SigVerifBlock), true)) {
+        if (!diag_parm_addr_valid(env, addr, sizeof(Diag508SigVerifBlock),
+                                  true)) {
             s390_program_interrupt(env, PGM_ADDRESSING, ra);
             return;
         }
