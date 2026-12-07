@@ -96,7 +96,8 @@ static void ioapic_entry_parse(uint64_t entry, struct ioapic_entry_info *info)
 
 static void ioapic_service(IOAPICCommonState *s)
 {
-    AddressSpace *ioapic_as = X86_MACHINE(qdev_get_machine())->ioapic_as;
+    AddressSpace *ioapic_as = X86_MACHINE(qdev_get_machine())->ioapic_as ?:
+                              &s->msi_as;
     struct ioapic_entry_info info;
     uint8_t i;
     uint32_t mask;
@@ -440,7 +441,7 @@ static void ioapic_machine_done_notify(Notifier *notifier, void *data)
                                         machine_done);
     X86MachineState *x86ms = X86_MACHINE(qdev_get_machine());
 
-    if (accel_irqchip_is_split() && x86ms->ioapic_as != &address_space_memory) {
+    if (accel_irqchip_is_split() && x86ms->ioapic_as) {
         X86IOMMUState *iommu = x86_iommu_get_default();
         if (iommu) {
             /* Register this IOAPIC with IOMMU IEC notifier, so that
@@ -472,6 +473,7 @@ static void ioapic_realize(DeviceState *dev, Error **errp)
 
     qdev_init_gpio_in(dev, ioapic_set_irq, IOAPIC_NUM_PINS);
 
+    address_space_init(&s->msi_as, get_system_memory(), "ioapic-msi");
     ioapics[ioapic_no] = s;
     s->machine_done.notify = ioapic_machine_done_notify;
     qemu_add_machine_init_done_notifier(&s->machine_done);
@@ -482,6 +484,7 @@ static void ioapic_unrealize(DeviceState *dev)
     IOAPICCommonState *s = IOAPIC_COMMON(dev);
 
     timer_free(s->delayed_ioapic_service_timer);
+    address_space_destroy(&s->msi_as);
 }
 
 static const Property ioapic_properties[] = {
