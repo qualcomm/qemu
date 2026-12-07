@@ -378,7 +378,11 @@ static MemoryListener whpx_memory_listener = {
 
 void whpx_memory_init(void)
 {
-    memory_listener_register(&whpx_memory_listener, &address_space_memory);
+    /* The accelerator lives as long as QEMU, never destroyed */
+    static AddressSpace memory_as;
+
+    address_space_init(&memory_as, get_system_memory(), "whpx-memory");
+    memory_listener_register(&whpx_memory_listener, &memory_as);
 }
 
 /*
