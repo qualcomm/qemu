@@ -37,15 +37,24 @@ static void ohci_sysbus_realize(DeviceState *dev, Error **errp)
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
     Error *err = NULL;
 
+    address_space_init(&s->dma_as, get_system_memory(), "ohci-sysbus");
     usb_ohci_init(&s->ohci, dev, s->num_ports, s->dma_offset,
                   s->masterbus, s->firstport,
-                  &address_space_memory, ohci_sysbus_die, &err);
+                  &s->dma_as, ohci_sysbus_die, &err);
     if (err) {
+        address_space_destroy(&s->dma_as);
         error_propagate(errp, err);
         return;
     }
     sysbus_init_irq(sbd, &s->ohci.irq);
     sysbus_init_mmio(sbd, &s->ohci.mem);
+}
+
+static void ohci_sysbus_unrealize(DeviceState *dev)
+{
+    OHCISysBusState *s = SYSBUS_OHCI(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static void ohci_sysbus_reset(DeviceState *dev)
@@ -68,6 +77,7 @@ static void ohci_sysbus_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = ohci_sysbus_realize;
+    dc->unrealize = ohci_sysbus_unrealize;
     set_bit(DEVICE_CATEGORY_USB, dc->categories);
     dc->desc = "OHCI USB Controller";
     device_class_set_props(dc, ohci_sysbus_properties);
