@@ -20,7 +20,7 @@
 #include "hw/core/qdev-properties.h"
 #include "hw/core/qdev-properties-system.h"
 #include "migration/vmstate.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "exec/cpu-common.h"
 
@@ -157,8 +157,8 @@ static void vmgenid_update_guest(VmGenIdState *vms)
              * in order to implement the "OVMF SDT Header probe suppressor"
              * see docs/specs/vmgenid.rst for more details.
              */
-            physical_memory_write(vmgenid_addr, guid_le.data,
-                                      sizeof(guid_le.data));
+            address_space_write(&vms->as, vmgenid_addr, MEMTXATTRS_UNSPECIFIED,
+                                guid_le.data, sizeof(guid_le.data));
             /* Send _GPE.E05 event */
             acpi_send_event(DEVICE(obj), ACPI_VMGENID_CHANGE_STATUS);
         }
@@ -211,9 +211,18 @@ static void vmgenid_realize(DeviceState *dev, Error **errp)
         return;
     }
 
+    address_space_init(&vms->as, get_system_memory(), TYPE_VMGENID);
     qemu_register_reset(vmgenid_handle_reset, vms);
 
     vmgenid_update_guest(vms);
+}
+
+static void vmgenid_unrealize(DeviceState *dev)
+{
+    VmGenIdState *vms = VMGENID(dev);
+
+    qemu_unregister_reset(vmgenid_handle_reset, vms);
+    address_space_destroy(&vms->as);
 }
 
 static const Property vmgenid_device_properties[] = {
@@ -226,6 +235,7 @@ static void vmgenid_device_class_init(ObjectClass *klass, const void *data)
 
     dc->vmsd = &vmstate_vmgenid;
     dc->realize = vmgenid_realize;
+    dc->unrealize = vmgenid_unrealize;
     device_class_set_props(dc, vmgenid_device_properties);
     dc->hotpluggable = false;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
