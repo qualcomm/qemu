@@ -212,7 +212,7 @@ static void vhost_vdpa_iommu_map_notify(IOMMUNotifier *n, IOMMUTLBEntry *iotlb)
     MemoryRegion *mr;
     hwaddr xlat;
 
-    if (iotlb->target_as != &address_space_memory) {
+    if (!address_space_is_system_memory(iotlb->target_as)) {
         error_report("Wrong target AS \"%s\", only system memory is allowed",
                      iotlb->target_as->name ? iotlb->target_as->name : "none");
         return;
