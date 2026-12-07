@@ -155,12 +155,14 @@ typedef struct DBDMA_channel {
     DBDMA_rw rw;
     DBDMA_flush flush;
     dbdma_cmd current;
+    AddressSpace *dma_as;
 } DBDMA_channel;
 
 struct DBDMAState {
     SysBusDevice parent_obj;
 
     MemoryRegion mem;
+    AddressSpace dma_as;
     DBDMA_channel channels[DBDMA_CHANNELS];
     QEMUBH *bh;
 };
