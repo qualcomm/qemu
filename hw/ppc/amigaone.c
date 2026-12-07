@@ -22,7 +22,7 @@
 #include "hw/i2c/smbus_eeprom.h"
 #include "exec/cpu-common.h"
 #include "system/block-backend.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/qtest.h"
 #include "system/reset.h"
 #include "kvm_ppc.h"
@@ -221,7 +221,7 @@ struct bd_info {
     uint32_t bi_baudrate;
 } QEMU_PACKED;
 
-static void create_bd_info(hwaddr addr, ram_addr_t ram_size)
+static void create_bd_info(AddressSpace *as, hwaddr addr, ram_addr_t ram_size)
 {
     g_autofree struct bd_info *bd = g_new0(struct bd_info, 1);
 
@@ -233,7 +233,7 @@ static void create_bd_info(hwaddr addr, ram_addr_t ram_size)
     bd->bi_busfreq =    cpu_to_be32(BUS_FREQ_HZ);
     bd->bi_baudrate =   cpu_to_be32(115200);
 
-    physical_memory_write(addr, bd, sizeof(*bd));
+    address_space_write(as, addr, MEMTXATTRS_UNSPECIFIED, bd, sizeof(*bd));
 }
 
 static void amigaone_cpu_reset(void *opaque)
@@ -381,14 +381,15 @@ static void amigaone_init(MachineState *machine)
 
     loadaddr = MIN(machine->ram_size, 256 * MiB);
     bi->bd_info = loadaddr - 8 * MiB;
-    create_bd_info(bi->bd_info, machine->ram_size);
+    create_bd_info(CPU(cpu)->as, bi->bd_info, machine->ram_size);
     bi->stack = bi->bd_info - 64 * KiB - 8;
 
     if (machine->kernel_cmdline && machine->kernel_cmdline[0]) {
         size_t len = strlen(machine->kernel_cmdline);
 
         loadaddr = bi->bd_info + 1 * MiB;
-        physical_memory_write(loadaddr, machine->kernel_cmdline, len + 1);
+        address_space_write(CPU(cpu)->as, loadaddr, MEMTXATTRS_UNSPECIFIED,
+                            machine->kernel_cmdline, len + 1);
         bi->cmdline_start = loadaddr;
         bi->cmdline_end = loadaddr + len + 1; /* including terminating '\0' */
     }
