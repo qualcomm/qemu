@@ -81,7 +81,7 @@ static IOMMUTLBEntry sun4u_translate_iommu(IOMMUMemoryRegion *iommu,
     uint64_t tte;
     uint32_t tsbsize;
     IOMMUTLBEntry ret = {
-        .target_as = &address_space_memory,
+        .target_as = &is->sysmem_as,
         .iova = 0,
         .translated_addr = 0,
         .addr_mask = ~(hwaddr)0,
@@ -156,7 +156,7 @@ static IOMMUTLBEntry sun4u_translate_iommu(IOMMUMemoryRegion *iommu,
         }
     }
 
-    tte = address_space_ldq_be(&address_space_memory, baseaddr + offset,
+    tte = address_space_ldq_be(&is->sysmem_as, baseaddr + offset,
                                MEMTXATTRS_UNSPECIFIED, NULL);
 
     if (!(tte & IOMMU_TTE_DATA_V)) {
@@ -300,10 +300,18 @@ static void iommu_realize(DeviceState *ds, Error **errp)
                              TYPE_SUN4U_IOMMU_MEMORY_REGION, obj,
                              "iommu-sun4u", UINT64_MAX);
     address_space_init(&s->iommu_as, MEMORY_REGION(&s->iommu), "iommu-as");
+    address_space_init(&s->sysmem_as, get_system_memory(), "iommu-sysmem");
 
     memory_region_init_io(&s->iomem, obj, &iommu_mem_ops, s, "iommu",
                           IOMMU_NREGS * sizeof(uint64_t));
     sysbus_init_mmio(sbd, &s->iomem);
+}
+
+static void iommu_unrealize(DeviceState *ds)
+{
+    IOMMUState *s = SUN4U_IOMMU(ds);
+
+    address_space_destroy(&s->sysmem_as);
 }
 
 static void iommu_class_init(ObjectClass *klass, const void *data)
@@ -312,6 +320,7 @@ static void iommu_class_init(ObjectClass *klass, const void *data)
 
     device_class_set_legacy_reset(dc, iommu_reset);
     dc->realize = iommu_realize;
+    dc->unrealize = iommu_unrealize;
 }
 
 static const TypeInfo iommu_info = {
