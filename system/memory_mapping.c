@@ -285,11 +285,14 @@ static void guest_phys_blocks_region_add(MemoryListener *listener,
 void guest_phys_blocks_append(GuestPhysBlockList *list)
 {
     GuestPhysListener g = { 0 };
+    AddressSpace *as = g_new0(AddressSpace, 1);
 
+    address_space_init(as, get_system_memory(), "guest-phys-blocks");
     g.list = list;
     g.listener.region_add = &guest_phys_blocks_region_add;
-    memory_listener_register(&g.listener, &address_space_memory);
+    memory_listener_register(&g.listener, as);
     memory_listener_unregister(&g.listener);
+    address_space_destroy_free(as);
 }
 
 static CPUState *find_paging_enabled_cpu(void)
