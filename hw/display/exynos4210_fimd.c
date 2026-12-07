@@ -28,7 +28,6 @@
 #include "hw/core/sysbus.h"
 #include "exec/cpu-common.h"
 #include "migration/vmstate.h"
-#include "system/physmem.h"
 #include "ui/console.h"
 #include "ui/pixel_ops.h"
 #include "qemu/bswap.h"
@@ -305,6 +304,7 @@ struct Exynos4210fimdState {
     QemuConsole *console;
     qemu_irq irq[3];
     MemoryRegion *fbmem;
+    AddressSpace fbmem_as;
 
     uint32_t vidcon[4];     /* Video main control registers 0-3 */
     uint32_t vidtcon[4];    /* Video time control registers 0-3 */
@@ -1075,7 +1075,7 @@ static void fimd_update_memory_section(Exynos4210fimdState *s, unsigned win)
     }
 
     if (w->host_fb_addr) {
-        physical_memory_unmap(w->host_fb_addr, w->fb_len, 0, 0);
+        address_space_unmap(&s->fbmem_as, w->host_fb_addr, w->fb_len, 0, 0);
         w->host_fb_addr = NULL;
         w->fb_len = 0;
     }
@@ -1114,8 +1114,9 @@ static void fimd_update_memory_section(Exynos4210fimdState *s, unsigned win)
         goto error_return;
     }
 
-    w->host_fb_addr = physical_memory_map(fb_start_addr, &fb_mapped_len,
-                                              false);
+    w->host_fb_addr = address_space_map(&s->fbmem_as, fb_start_addr,
+                                        &fb_mapped_len, false,
+                                        MEMTXATTRS_UNSPECIFIED);
     if (!w->host_fb_addr) {
         qemu_log_mask(LOG_GUEST_ERROR,
                       "FIMD: Failed to map window %u framebuffer\n", win);
@@ -1126,7 +1127,7 @@ static void fimd_update_memory_section(Exynos4210fimdState *s, unsigned win)
         qemu_log_mask(LOG_GUEST_ERROR,
                       "FIMD: Window %u mapped framebuffer length is less than "
                       "expected\n", win);
-        physical_memory_unmap(w->host_fb_addr, fb_mapped_len, 0, 0);
+        address_space_unmap(&s->fbmem_as, w->host_fb_addr, fb_mapped_len, 0, 0);
         goto error_return;
     }
     memory_region_set_log(w->mem_section.mr, true, DIRTY_MEMORY_VGA);
@@ -1934,7 +1935,15 @@ static void exynos4210_fimd_realize(DeviceState *dev, Error **errp)
         return;
     }
 
+    address_space_init(&s->fbmem_as, s->fbmem, "exynos4210-fimd");
     s->console = qemu_graphic_console_create(dev, 0, &exynos4210_fimd_ops, s);
+}
+
+static void exynos4210_fimd_unrealize(DeviceState *dev)
+{
+    Exynos4210fimdState *s = EXYNOS4210_FIMD(dev);
+
+    address_space_destroy(&s->fbmem_as);
 }
 
 static void exynos4210_fimd_class_init(ObjectClass *klass, const void *data)
@@ -1944,6 +1953,7 @@ static void exynos4210_fimd_class_init(ObjectClass *klass, const void *data)
     dc->vmsd = &exynos4210_fimd_vmstate;
     device_class_set_legacy_reset(dc, exynos4210_fimd_reset);
     dc->realize = exynos4210_fimd_realize;
+    dc->unrealize = exynos4210_fimd_unrealize;
     device_class_set_props(dc, exynos4210_fimd_properties);
 }
 
