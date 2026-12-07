@@ -40,6 +40,7 @@ struct RISCVAPLICState {
 
     /*< public >*/
     MemoryRegion mmio;
+    AddressSpace msi_as;
     uint32_t bitfield_words;
     uint32_t domaincfg;
     uint32_t mmsicfgaddr;
