@@ -49,6 +49,7 @@ struct uefi_var_policy {
 
 struct uefi_vars_state {
     MemoryRegion                      mr;
+    AddressSpace                      dma_as;
     uint16_t                          sts;
     uint32_t                          buf_size;
     uint32_t                          buf_addr_lo;
@@ -141,6 +142,7 @@ void uefi_trace_status(const char *action, efi_status status);
 extern const VMStateDescription vmstate_uefi_vars;
 void uefi_vars_init(Object *obj, uefi_vars_state *uv);
 void uefi_vars_realize(uefi_vars_state *uv, Error **errp);
+void uefi_vars_unrealize(uefi_vars_state *uv);
 void uefi_vars_hard_reset(uefi_vars_state *uv);
 
 /* vars-service-json.c */
