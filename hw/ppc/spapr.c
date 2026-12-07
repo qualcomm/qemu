@@ -38,7 +38,7 @@
 #include "system/system.h"
 #include "system/hostmem.h"
 #include "system/numa.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/tcg.h"
 #include "system/qtest.h"
 #include "system/reset.h"
@@ -1860,7 +1860,8 @@ static void spapr_machine_reset(MachineState *machine, ResetType type)
 
         spapr_cpu_set_entry_state(first_ppc_cpu, SPAPR_ENTRY_POINT,
                                   0, fdt_addr, 0);
-        physical_memory_write(fdt_addr, fdt, fdt_totalsize(fdt));
+        address_space_write(&spapr->as, fdt_addr, MEMTXATTRS_UNSPECIFIED, fdt,
+                            fdt_totalsize(fdt));
     }
 
     g_free(spapr->fdt_blob);
@@ -2862,6 +2863,8 @@ static void spapr_machine_init(MachineState *machine)
     Error *err = NULL;
     NICInfo *nd;
 
+    address_space_init(&spapr->as, get_system_memory(), "spapr");
+
     if (!filename) {
         error_report("Could not find LPAR firmware '%s'", bios_name);
         exit(1);
@@ -3541,8 +3544,8 @@ void spapr_do_system_reset_on_cpu(CPUState *cs, run_on_cpu_data arg)
         }
 
         addr = rtas_addr + RTAS_ERROR_LOG_MAX + cs->cpu_index * sizeof(uint64_t)*2;
-        stq_be_phys(&address_space_memory, addr, env->gpr[3]);
-        stq_be_phys(&address_space_memory, addr + sizeof(uint64_t), 0);
+        stq_be_phys(&spapr->as, addr, env->gpr[3]);
+        stq_be_phys(&spapr->as, addr + sizeof(uint64_t), 0);
         env->gpr[3] = addr;
     }
     ppc_cpu_do_system_reset(cs);
