@@ -15,7 +15,7 @@
 #include "qemu/osdep.h"
 #include "qemu/datadir.h"
 #include "qapi/error.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "system/runstate.h"
 #include "elf.h"
@@ -286,6 +286,14 @@ static void s390_ipl_realize(DeviceState *dev, Error **errp)
      * TODO: there should be a better way to do this.
      */
     qemu_register_reset(resettable_cold_reset_fn, dev);
+    address_space_init(&ipl->as, get_system_memory(), "s390-ipl");
+}
+
+static void s390_ipl_unrealize(DeviceState *dev)
+{
+    S390IPLState *ipl = S390_IPL(dev);
+
+    address_space_destroy(&ipl->as);
 }
 
 static const Property s390_ipl_properties[] = {
@@ -453,7 +461,8 @@ static uint64_t s390_ipl_map_iplb_chain(IplParameterBlock *iplb_chain, uint16_t 
     uint64_t len = sizeof(IplParameterBlock) * count;
     uint64_t chain_addr = find_iplb_chain_addr(ipl->bios_start_addr, count);
 
-    physical_memory_write(chain_addr, iplb_chain, len);
+    address_space_write(&ipl->as, chain_addr, MEMTXATTRS_UNSPECIFIED,
+                        iplb_chain, len);
     return chain_addr;
 }
 
@@ -865,24 +874,26 @@ static void s390_ipl_prepare_qipl(S390CPU *cpu)
     uint8_t *addr;
     uint64_t len = 4096;
 
-    addr = physical_memory_map(cpu->env.psa, &len, true);
+    addr = address_space_map(&ipl->as, cpu->env.psa, &len, true,
+                             MEMTXATTRS_UNSPECIFIED);
     if (!addr || len < QIPL_ADDRESS + sizeof(QemuIplParameters)) {
         error_report("Cannot set QEMU IPL parameters");
         return;
     }
     memcpy(addr + QIPL_ADDRESS, &ipl->qipl, sizeof(QemuIplParameters));
-    physical_memory_unmap(addr, len, 1, len);
+    address_space_unmap(&ipl->as, addr, len, 1, len);
 }
 
 int s390_ipl_prepare_pv_header(struct S390PVResponse *pv_resp, Error **errp)
 {
+    S390IPLState *ipl = get_ipl_device();
     IplParameterBlock *ipib = s390_ipl_get_iplb_pv();
     IPLBlockPV *ipib_pv = &ipib->pv;
     void *hdr = g_malloc(ipib_pv->pv_header_len);
     int rc;
 
-    physical_memory_read(ipib_pv->pv_header_addr, hdr,
-                             ipib_pv->pv_header_len);
+    address_space_read(&ipl->as, ipib_pv->pv_header_addr,
+                       MEMTXATTRS_UNSPECIFIED, hdr, ipib_pv->pv_header_len);
     rc = s390_pv_set_sec_parms((uintptr_t)hdr, ipib_pv->pv_header_len,
                                pv_resp, errp);
     g_free(hdr);
@@ -953,6 +964,7 @@ static void s390_ipl_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = s390_ipl_realize;
+    dc->unrealize = s390_ipl_unrealize;
     device_class_set_props(dc, s390_ipl_properties);
     device_class_set_legacy_reset(dc, s390_ipl_reset);
     dc->vmsd = &vmstate_ipl;
