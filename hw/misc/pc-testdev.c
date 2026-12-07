@@ -40,7 +40,7 @@
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
 #include "exec/cpu-common.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "qom/object.h"
 
 #define IOMEM_LEN    0x10000
@@ -53,6 +53,7 @@ struct PCTestdev {
     MemoryRegion flush;
     MemoryRegion irq;
     MemoryRegion iomem;
+    AddressSpace as;
     uint32_t ioport_data;
     char iomem_buf[IOMEM_LEN];
 };
@@ -126,8 +127,10 @@ static uint64_t test_flush_page_read(void *opaque, hwaddr addr, unsigned size)
 static void test_flush_page_write(void *opaque, hwaddr addr, uint64_t data,
                             unsigned len)
 {
+    PCTestdev *dev = opaque;
     hwaddr page = 4096;
-    void *a = physical_memory_map(data & ~0xffful, &page, false);
+    void *a = address_space_map(&dev->as, data & ~0xffful, &page, false,
+                                MEMTXATTRS_UNSPECIFIED);
 
     /* We might not be able to get the full page, only mprotect what we actually
        have mapped */
@@ -135,7 +138,7 @@ static void test_flush_page_write(void *opaque, hwaddr addr, uint64_t data,
     mprotect(a, page, PROT_NONE);
     mprotect(a, page, PROT_READ|PROT_WRITE);
 #endif
-    physical_memory_unmap(a, page, 0, 0);
+    address_space_unmap(&dev->as, a, page, 0, 0);
 }
 
 static const MemoryRegionOps test_flush_ops = {
@@ -193,6 +196,14 @@ static void testdev_realizefn(DeviceState *d, Error **errp)
     memory_region_add_subregion(io,  0xe8,       &dev->ioport_byte);
     memory_region_add_subregion(io,  0x2000,     &dev->irq);
     memory_region_add_subregion(mem, 0xff000000, &dev->iomem);
+    address_space_init(&dev->as, get_system_memory(), "pc-testdev");
+}
+
+static void testdev_unrealizefn(DeviceState *d)
+{
+    PCTestdev *dev = TESTDEV(d);
+
+    address_space_destroy(&dev->as);
 }
 
 static void testdev_class_init(ObjectClass *klass, const void *data)
@@ -201,6 +212,7 @@ static void testdev_class_init(ObjectClass *klass, const void *data)
 
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     dc->realize = testdev_realizefn;
+    dc->unrealize = testdev_unrealizefn;
 }
 
 static const TypeInfo testdev_info = {
