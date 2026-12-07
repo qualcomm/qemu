@@ -39,7 +39,7 @@ static bool pnv_mpipl_preserve_mem(PnvMachineState *pnv)
     g_autofree MdstTableEntry *mdst = g_malloc(MDST_TABLE_SIZE);
     g_autofree MddtTableEntry *mddt = g_malloc(MDDT_TABLE_SIZE);
     g_autofree MdrtTableEntry *mdrt = g_malloc0(MDRT_TABLE_SIZE);
-    AddressSpace *default_as = &address_space_memory;
+    AddressSpace *default_as = &pnv->as;
     MemTxResult io_result;
     MemTxAttrs attrs;
     uint64_t src_addr, dest_addr;
@@ -280,7 +280,7 @@ static bool pnv_mpipl_preserve_cpu_state(PnvMachineState *pnv)
     uint32_t num_cpus = machine->smp.cpus;
     MpiplPreservedCPUState *state;
     CPUState *cpu;
-    AddressSpace *default_as = &address_space_memory;
+    AddressSpace *default_as = &pnv->as;
     MemTxResult io_result;
     MemTxAttrs attrs;
 
@@ -333,7 +333,7 @@ static bool pnv_mpipl_write_cpu_state(PnvMachineState *pnv)
     MpiplPreservedCPUState *cpu_state = pnv->mpipl_state.cpu_states;
     const uint32_t num_cpu_states = pnv->mpipl_state.num_cpu_states;
     hwaddr next_regentries_hdr;
-    AddressSpace *default_as = &address_space_memory;
+    AddressSpace *default_as = &pnv->as;
     MemTxResult io_result;
     MemTxAttrs attrs;
 
@@ -418,7 +418,7 @@ static bool pnv_mpipl_write_cpu_state(PnvMachineState *pnv)
 static bool pnv_mpipl_write_mdrt(PnvMachineState *pnv)
 {
     MpiplPreservedState *state = &pnv->mpipl_state;
-    AddressSpace *default_as = &address_space_memory;
+    AddressSpace *default_as = &pnv->as;
     MemTxResult io_result;
     MemTxAttrs attrs;
 

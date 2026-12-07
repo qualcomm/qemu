@@ -107,6 +107,9 @@ struct PnvMachineState {
 
     Notifier     machine_init_done;
     MpiplPreservedState mpipl_state;
+
+    /* address space used by the machine to access memory */
+    AddressSpace as;
 };
 
 PnvChip *pnv_get_chip(PnvMachineState *pnv, uint32_t chip_id);

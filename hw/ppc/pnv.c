@@ -25,7 +25,7 @@
 #include "qemu/units.h"
 #include "qemu/cutils.h"
 #include "qapi/error.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/qtest.h"
 #include "system/system.h"
 #include "system/numa.h"
@@ -849,11 +849,13 @@ static void pnv_reset(MachineState *machine, ResetType type)
             .thread_size = cpu_to_be32(sizeof(MpiplPreservedCPUState)),
         };
 
-        physical_memory_write(PROC_DUMP_AREA_OFF, &proc_area,
-                sizeof(proc_area));
+        address_space_write(&pnv->as, PROC_DUMP_AREA_OFF,
+                            MEMTXATTRS_UNSPECIFIED, &proc_area,
+                            sizeof(proc_area));
     }
 
-    physical_memory_write(PNV_FDT_ADDR, fdt, fdt_totalsize(fdt));
+    address_space_write(&pnv->as, PNV_FDT_ADDR, MEMTXATTRS_UNSPECIFIED, fdt,
+                        fdt_totalsize(fdt));
 
     /* Free previous device tree set by pnv_init/reset/machine_init_done */
     g_free(machine->fdt);
@@ -1101,6 +1103,8 @@ static void pnv_init(MachineState *machine)
     char *chip_typename;
     DriveInfo *pnor;
     DeviceState *dev;
+
+    address_space_init(&pnv->as, get_system_memory(), "pnv");
 
     if (kvm_enabled()) {
         error_report("machine %s does not support the KVM accelerator",
