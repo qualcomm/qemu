@@ -232,6 +232,8 @@ struct VMBus {
      * flags directly
      */
     hwaddr int_page_gpa;
+    /* address space used to access the interrupt page */
+    AddressSpace int_page_as;
 
     DECLARE_BITMAP(chanid_bitmap, VMBUS_CHANID_COUNT);
 
@@ -751,7 +753,8 @@ static int vmbus_channel_notify_guest(VMBusChannel *chan)
         return hyperv_set_event_flag(chan->notify_route, chan->id);
     }
 
-    int_map = physical_memory_map(addr, &len, 1);
+    int_map = address_space_map(&chan->vmbus->int_page_as, addr, &len, 1,
+                                MEMTXATTRS_UNSPECIFIED);
     if (len != TARGET_PAGE_SIZE / 2) {
         res = -ENXIO;
         goto unmap;
@@ -765,7 +768,7 @@ static int vmbus_channel_notify_guest(VMBusChannel *chan)
     }
 
 unmap:
-    physical_memory_unmap(int_map, len, 1, dirty);
+    address_space_unmap(&chan->vmbus->int_page_as, int_map, len, 1, dirty);
     return res;
 }
 
@@ -2244,7 +2247,8 @@ static void vmbus_signal_event(EventNotifier *e)
 
     addr = vmbus->int_page_gpa + TARGET_PAGE_SIZE / 2;
     len = TARGET_PAGE_SIZE / 2;
-    int_map = physical_memory_map(addr, &len, 1);
+    int_map = address_space_map(&vmbus->int_page_as, addr, &len, 1,
+                                MEMTXATTRS_UNSPECIFIED);
     if (len != TARGET_PAGE_SIZE / 2) {
         goto unmap;
     }
@@ -2260,7 +2264,7 @@ static void vmbus_signal_event(EventNotifier *e)
     }
 
 unmap:
-    physical_memory_unmap(int_map, len, 1, is_dirty);
+    address_space_unmap(&vmbus->int_page_as, int_map, len, 1, is_dirty);
 }
 
 static void vmbus_dev_realize(DeviceState *dev, Error **errp)
@@ -2432,6 +2436,8 @@ static void vmbus_realize(BusState *bus, Error **errp)
     VMBus *vmbus = VMBUS(bus);
 
     qemu_mutex_init(&vmbus->rx_queue_lock);
+    address_space_init(&vmbus->int_page_as, get_system_memory(),
+                       "vmbus-int-page");
 
     QTAILQ_INIT(&vmbus->gpadl_list);
     QTAILQ_INIT(&vmbus->channel_list);
@@ -2467,6 +2473,7 @@ clear_event_notifier:
 remove_msg_handler:
     hyperv_set_msg_handler(VMBUS_MESSAGE_CONNECTION_ID, NULL, NULL);
 error_out:
+    address_space_destroy(&vmbus->int_page_as);
     qemu_mutex_destroy(&vmbus->rx_queue_lock);
 }
 
@@ -2478,6 +2485,7 @@ static void vmbus_unrealize(BusState *bus)
     hyperv_set_event_flag_handler(VMBUS_EVENT_CONNECTION_ID, NULL);
     event_notifier_cleanup(&vmbus->notifier);
 
+    address_space_destroy(&vmbus->int_page_as);
     qemu_mutex_destroy(&vmbus->rx_queue_lock);
 }
 
