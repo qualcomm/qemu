@@ -157,6 +157,8 @@ struct APICCommonState {
     /*< public >*/
 
     MemoryRegion io_memory;
+    /* address space used to access the VAPIC page */
+    AddressSpace vapic_as;
     X86CPU *cpu;
     uint32_t apicbase;
     uint8_t id; /* legacy APIC ID */

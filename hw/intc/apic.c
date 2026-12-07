@@ -28,7 +28,7 @@
 #include "qemu/host-utils.h"
 #include "system/kvm.h"
 #include "system/mshv.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "trace.h"
 #include "hw/i386/apic-msidef.h"
 #include "exec/cpu-common.h"
@@ -108,8 +108,8 @@ static void apic_sync_vapic(APICCommonState *s, int sync_type)
         return;
     }
     if (sync_type & SYNC_FROM_VAPIC) {
-        physical_memory_read(s->vapic_paddr, &vapic_state,
-                                 sizeof(vapic_state));
+        address_space_read(&s->vapic_as, s->vapic_paddr, MEMTXATTRS_UNSPECIFIED,
+                           &vapic_state, sizeof(vapic_state));
         s->tpr = vapic_state.tpr;
     }
     if (sync_type & (SYNC_TO_VAPIC | SYNC_ISR_IRR_TO_VAPIC)) {
@@ -139,7 +139,7 @@ static void apic_sync_vapic(APICCommonState *s, int sync_type)
         }
         vapic_state.irr = vector & 0xff;
 
-        address_space_write_rom(&address_space_memory,
+        address_space_write_rom(&s->vapic_as,
                                 s->vapic_paddr + start,
                                 MEMTXATTRS_UNSPECIFIED,
                                 ((void *)&vapic_state) + start, length);
@@ -1152,6 +1152,7 @@ static void apic_realize(DeviceState *dev, Error **errp)
     local_apics[s->initial_apic_id] = s;
 
     msi_nonbroken = true;
+    address_space_init(&s->vapic_as, get_system_memory(), "apic-vapic");
 }
 
 static void apic_unrealize(DeviceState *dev)
@@ -1160,6 +1161,7 @@ static void apic_unrealize(DeviceState *dev)
 
     timer_free(s->timer);
     local_apics[s->initial_apic_id] = NULL;
+    address_space_destroy(&s->vapic_as);
 }
 
 static void apic_class_init(ObjectClass *klass, const void *data)
