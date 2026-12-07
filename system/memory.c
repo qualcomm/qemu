@@ -1936,12 +1936,13 @@ void memory_region_notify_iommu_one(IOMMUNotifier *notifier,
     }
 }
 
-void memory_region_unmap_iommu_notifier_range(IOMMUNotifier *notifier)
+void memory_region_unmap_iommu_notifier_range(IOMMUNotifier *notifier,
+                                              AddressSpace *target_as)
 {
     IOMMUTLBEvent event;
 
     event.type = IOMMU_NOTIFIER_UNMAP;
-    event.entry.target_as = &address_space_memory;
+    event.entry.target_as = target_as;
     event.entry.iova = notifier->start;
     event.entry.perm = IOMMU_NONE;
     event.entry.addr_mask = notifier->end - notifier->start;
@@ -2051,7 +2052,7 @@ MemoryRegion *memory_translate_iotlb(IOMMUTLBEntry *iotlb, hwaddr *xlat_p,
      * this IOMMU to its immediate target.  We need to translate
      * it the rest of the way through to memory.
      */
-    mr = address_space_translate(&address_space_memory, iotlb->translated_addr,
+    mr = address_space_translate(iotlb->target_as, iotlb->translated_addr,
                                  &xlat, &len, writable, MEMTXATTRS_UNSPECIFIED);
     if (!memory_region_is_ram(mr)) {
         error_setg(errp, "iommu map to non memory area %" HWADDR_PRIx "", xlat);

@@ -916,7 +916,7 @@ static void smmu_inv_notifiers_mr(IOMMUMemoryRegion *mr)
 
     trace_smmu_inv_notifiers_mr(mr->parent_obj.name);
     IOMMU_NOTIFIER_FOREACH(n, mr) {
-        memory_region_unmap_iommu_notifier_range(n);
+        memory_region_unmap_iommu_notifier_range(n, &address_space_memory);
     }
 }
 

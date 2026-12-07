@@ -1600,8 +1600,10 @@ void memory_region_notify_iommu_one(IOMMUNotifier *notifier,
  *                                           range of a notifier
  *
  * @notifier: the notifier to be notified
+ * @target_as: the address space the IOMMU translates into
  */
-void memory_region_unmap_iommu_notifier_range(IOMMUNotifier *notifier);
+void memory_region_unmap_iommu_notifier_range(IOMMUNotifier *notifier,
+                                              AddressSpace *target_as);
 
 
 /**
