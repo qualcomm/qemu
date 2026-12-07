@@ -2718,7 +2718,7 @@ void pnv_xive2_pic_print_info(PnvXive2 *xive, GString *buf)
     g_string_append_printf(buf, "XIVE[%x] #%d ENDT\n", chip_id, blk);
     i = 0;
     while (!xive2_router_get_end(xrtr, blk, i, &end)) {
-        xive2_end_pic_print_info(&end, i++, buf);
+        xive2_end_pic_print_info(&xrtr->as, &end, i++, buf);
     }
 
     g_string_append_printf(buf, "XIVE[%x] #%d NVPT %08x .. %08x\n",
