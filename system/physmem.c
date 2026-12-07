@@ -3529,18 +3529,6 @@ MemTxResult address_space_set(const AddressSpace *as, hwaddr addr,
     return error;
 }
 
-void physical_memory_read(hwaddr addr, void *buf, hwaddr len)
-{
-    address_space_read(&address_space_memory, addr,
-                       MEMTXATTRS_UNSPECIFIED, buf, len);
-}
-
-void physical_memory_write(hwaddr addr, const void *buf, hwaddr len)
-{
-    address_space_write(&address_space_memory, addr,
-                        MEMTXATTRS_UNSPECIFIED, buf, len);
-}
-
 /* used for ROM loading : can write in RAM and ROM */
 MemTxResult address_space_write_rom(AddressSpace *as, hwaddr addr,
                                     MemTxAttrs attrs,
@@ -3858,18 +3846,6 @@ void address_space_unmap(AddressSpace *as, void *buffer, hwaddr len,
     /* Write bounce_buffer_size before reading map_client_list. */
     smp_mb();
     address_space_notify_map_clients(as);
-}
-
-void *physical_memory_map(hwaddr addr, hwaddr *plen, bool is_write)
-{
-    return address_space_map(&address_space_memory, addr, plen, is_write,
-                             MEMTXATTRS_UNSPECIFIED);
-}
-
-void physical_memory_unmap(void *buffer, hwaddr len,
-                           bool is_write, hwaddr access_len)
-{
-    return address_space_unmap(&address_space_memory, buffer, len, is_write, access_len);
 }
 
 #define ARG1_DECL                AddressSpace *as
