@@ -8,7 +8,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/log.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "hw/core/irq.h"
 #include "net/net.h"
 #include "qemu/module.h"
@@ -37,6 +37,7 @@ struct mcf_fec_state {
     SysBusDevice parent_obj;
 
     MemoryRegion iomem;
+    AddressSpace dma_as;
     qemu_irq irq[FEC_NUM_IRQ];
     NICState *nic;
     NICConf conf;
@@ -174,21 +175,23 @@ typedef struct {
 #define MIB_IEEE_R_FDXFC        55
 #define MIB_IEEE_R_OCTETS_OK    56
 
-static void mcf_fec_read_bd(mcf_fec_bd *bd, uint32_t addr)
+static void mcf_fec_read_bd(mcf_fec_state *s, mcf_fec_bd *bd, uint32_t addr)
 {
-    physical_memory_read(addr, bd, sizeof(*bd));
+    address_space_read(&s->dma_as, addr, MEMTXATTRS_UNSPECIFIED, bd,
+                       sizeof(*bd));
     be16_to_cpus(&bd->flags);
     be16_to_cpus(&bd->length);
     be32_to_cpus(&bd->data);
 }
 
-static void mcf_fec_write_bd(mcf_fec_bd *bd, uint32_t addr)
+static void mcf_fec_write_bd(mcf_fec_state *s, mcf_fec_bd *bd, uint32_t addr)
 {
     mcf_fec_bd tmp;
     tmp.flags = cpu_to_be16(bd->flags);
     tmp.length = cpu_to_be16(bd->length);
     tmp.data = cpu_to_be32(bd->data);
-    physical_memory_write(addr, &tmp, sizeof(tmp));
+    address_space_write(&s->dma_as, addr, MEMTXATTRS_UNSPECIFIED, &tmp,
+                        sizeof(tmp));
 }
 
 static void mcf_fec_update(mcf_fec_state *s)
@@ -249,7 +252,7 @@ static void mcf_fec_do_tx(mcf_fec_state *s)
     frame_size = 0;
     addr = s->tx_descriptor;
     while (descnt++ < FEC_MAX_DESC) {
-        mcf_fec_read_bd(&bd, addr);
+        mcf_fec_read_bd(s, &bd, addr);
         DPRINTF("tx_bd %x flags %04x len %d data %08x\n",
                 addr, bd.flags, bd.length, bd.data);
         if ((bd.flags & FEC_BD_R) == 0) {
@@ -261,7 +264,8 @@ static void mcf_fec_do_tx(mcf_fec_state *s)
             len = FEC_MAX_FRAME_SIZE - frame_size;
             s->eir |= FEC_INT_BABT;
         }
-        physical_memory_read(bd.data, ptr, len);
+        address_space_read(&s->dma_as, bd.data, MEMTXATTRS_UNSPECIFIED, ptr,
+                           len);
         ptr += len;
         frame_size += len;
         if (bd.flags & FEC_BD_L) {
@@ -276,7 +280,7 @@ static void mcf_fec_do_tx(mcf_fec_state *s)
         s->eir |= FEC_INT_TXB;
         bd.flags &= ~FEC_BD_R;
         /* Write back the modified descriptor.  */
-        mcf_fec_write_bd(&bd, addr);
+        mcf_fec_write_bd(s, &bd, addr);
         /* Advance to the next descriptor.  */
         if ((bd.flags & FEC_BD_W) != 0) {
             addr = s->etdsr;
@@ -292,7 +296,7 @@ static void mcf_fec_enable_rx(mcf_fec_state *s)
     NetClientState *nc = qemu_get_queue(s->nic);
     mcf_fec_bd bd;
 
-    mcf_fec_read_bd(&bd, s->rx_descriptor);
+    mcf_fec_read_bd(s, &bd, s->rx_descriptor);
     s->rx_enabled = ((bd.flags & FEC_BD_E) != 0);
     if (s->rx_enabled) {
         qemu_flush_queued_packets(nc);
@@ -534,7 +538,7 @@ static int mcf_fec_have_receive_space(mcf_fec_state *s, size_t want)
     /* Walk descriptor list to determine if we have enough buffer */
     addr = s->rx_descriptor;
     while (want > 0) {
-        mcf_fec_read_bd(&bd, addr);
+        mcf_fec_read_bd(s, &bd, addr);
         if ((bd.flags & FEC_BD_E) == 0) {
             return 0;
         }
@@ -588,7 +592,7 @@ static ssize_t mcf_fec_receive(NetClientState *nc, const uint8_t *buf, size_t si
     addr = s->rx_descriptor;
     retsize = size;
     while (size > 0) {
-        mcf_fec_read_bd(&bd, addr);
+        mcf_fec_read_bd(s, &bd, addr);
         buf_len = (size <= s->emrbr) ? size: s->emrbr;
         bd.length = buf_len;
         size -= buf_len;
@@ -597,10 +601,12 @@ static ssize_t mcf_fec_receive(NetClientState *nc, const uint8_t *buf, size_t si
         if (size < 4)
             buf_len += size - 4;
         buf_addr = bd.data;
-        physical_memory_write(buf_addr, buf, buf_len);
+        address_space_write(&s->dma_as, buf_addr, MEMTXATTRS_UNSPECIFIED, buf,
+                            buf_len);
         buf += buf_len;
         if (size < 4) {
-            physical_memory_write(buf_addr + buf_len, crc_ptr, 4 - size);
+            address_space_write(&s->dma_as, buf_addr + buf_len,
+                                MEMTXATTRS_UNSPECIFIED, crc_ptr, 4 - size);
             crc_ptr += 4 - size;
         }
         bd.flags &= ~FEC_BD_E;
@@ -612,7 +618,7 @@ static ssize_t mcf_fec_receive(NetClientState *nc, const uint8_t *buf, size_t si
         } else {
             s->eir |= FEC_INT_RXB;
         }
-        mcf_fec_write_bd(&bd, addr);
+        mcf_fec_write_bd(s, &bd, addr);
         /* Advance to the next descriptor.  */
         if ((bd.flags & FEC_BD_W) != 0) {
             addr = s->erdsr;
@@ -647,6 +653,14 @@ static void mcf_fec_realize(DeviceState *dev, Error **errp)
                           object_get_typename(OBJECT(dev)), dev->id,
                           &dev->mem_reentrancy_guard, s);
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
+    address_space_init(&s->dma_as, get_system_memory(), "mcf-fec");
+}
+
+static void mcf_fec_unrealize(DeviceState *dev)
+{
+    mcf_fec_state *s = MCF_FEC_NET(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static void mcf_fec_instance_init(Object *obj)
@@ -672,6 +686,7 @@ static void mcf_fec_class_init(ObjectClass *oc, const void *data)
 
     set_bit(DEVICE_CATEGORY_NETWORK, dc->categories);
     dc->realize = mcf_fec_realize;
+    dc->unrealize = mcf_fec_unrealize;
     dc->desc = "MCF Fast Ethernet Controller network device";
     device_class_set_legacy_reset(dc, mcf_fec_reset);
     device_class_set_props(dc, mcf_fec_properties);
