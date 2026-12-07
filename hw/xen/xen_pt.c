@@ -53,6 +53,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "system/address-spaces.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include <sys/ioctl.h>
@@ -759,6 +760,7 @@ static void xen_pt_destroy(PCIDevice *d) {
     if (s->listener_set) {
         memory_listener_unregister(&s->memory_listener);
         memory_listener_unregister(&s->io_listener);
+        address_space_destroy(&s->memory_as);
         s->listener_set = false;
     }
     if (!xen_host_pci_device_closed(host_dev)) {
@@ -968,7 +970,8 @@ out:
         }
     }
 
-    memory_listener_register(&s->memory_listener, &address_space_memory);
+    address_space_init(&s->memory_as, get_system_memory(), "xen-pt-memory");
+    memory_listener_register(&s->memory_listener, &s->memory_as);
     memory_listener_register(&s->io_listener, &address_space_io);
     s->listener_set = true;
     XEN_PT_LOG(d,
