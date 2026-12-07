@@ -83,6 +83,7 @@ struct VMBusDevice {
     uint16_t num_channels;
     VMBusChannel *channels;
     AddressSpace *dma_as;
+    AddressSpace as;
 };
 
 extern const VMStateDescription vmstate_vmbus_dev;
