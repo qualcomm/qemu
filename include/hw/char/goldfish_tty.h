@@ -23,6 +23,7 @@ struct GoldfishTTYState {
     SysBusDevice parent_obj;
 
     MemoryRegion iomem;
+    AddressSpace dma_as;
     qemu_irq irq;
     CharFrontend chr;
 
