@@ -34,7 +34,7 @@
 #include "scsi/constants.h"
 #include "hw/pci/msi.h"
 #include "hw/core/qdev-properties.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "vmw_pvscsi.h"
 #include "trace.h"
 #include "qom/object.h"
@@ -96,6 +96,7 @@ typedef QTAILQ_HEAD(, PVSCSIRequest) PVSCSIRequestList;
 struct PVSCSIState {
     PCIDevice parent_obj;
     MemoryRegion io_space;
+    AddressSpace dma_as;
     SCSIBus bus;
     QEMUBH *completion_worker;
     PVSCSIRequestList pending_queue;
@@ -404,7 +405,8 @@ pvscsi_cmp_ring_put(PVSCSIState *s, struct PVSCSIRingCmpDesc *cmp_desc)
         .scsiStatus = cpu_to_le16(cmp_desc->scsiStatus),
     };
     cmp_desc = &cmp_desc_conv;
-    physical_memory_write(cmp_descr_pa, cmp_desc, sizeof(*cmp_desc));
+    address_space_write(&s->dma_as, cmp_descr_pa, MEMTXATTRS_UNSPECIFIED,
+                        cmp_desc, sizeof(*cmp_desc));
 }
 
 static void
@@ -423,7 +425,8 @@ pvscsi_msg_ring_put(PVSCSIState *s, struct PVSCSIRingMsgDesc *msg_desc)
         msg_desc_conv.args[i] = cpu_to_le32(msg_desc->args[i]);
     }
     msg_desc = &msg_desc_conv;
-    physical_memory_write(msg_descr_pa, msg_desc, sizeof(*msg_desc));
+    address_space_write(&s->dma_as, msg_descr_pa, MEMTXATTRS_UNSPECIFIED,
+                        msg_desc, sizeof(*msg_desc));
 }
 
 static void
@@ -494,11 +497,12 @@ static QEMUSGList *pvscsi_get_sg_list(SCSIRequest *r)
 }
 
 static void
-pvscsi_get_next_sg_elem(PVSCSISGState *sg)
+pvscsi_get_next_sg_elem(PVSCSIState *s, PVSCSISGState *sg)
 {
     struct PVSCSISGElement elem;
 
-    physical_memory_read(sg->elemAddr, &elem, sizeof(elem));
+    address_space_read(&s->dma_as, sg->elemAddr, MEMTXATTRS_UNSPECIFIED, &elem,
+                       sizeof(elem));
     elem.addr = le64_to_cpu(elem.addr);
     elem.length = le32_to_cpu(elem.length);
     elem.flags = le32_to_cpu(elem.flags);
@@ -522,7 +526,8 @@ pvscsi_write_sense(PVSCSIRequest *r, uint8_t *sense, int len)
 {
     r->cmp.senseLen = MIN(r->req.senseLen, len);
     r->sense_key = sense[(sense[0] & 2) ? 1 : 2];
-    physical_memory_write(r->req.senseAddr, sense, r->cmp.senseLen);
+    address_space_write(&r->dev->dma_as, r->req.senseAddr,
+                        MEMTXATTRS_UNSPECIFIED, sense, r->cmp.senseLen);
 }
 
 static void
@@ -690,7 +695,7 @@ pvscsi_convert_sglist(PVSCSIRequest *r)
     PVSCSISGState sg = r->sg;
     while (data_length && elmcnt < PVSCSI_MAX_SG_ELEM) {
         while (!sg.resid && elmcnt++ < PVSCSI_MAX_SG_ELEM) {
-            pvscsi_get_next_sg_elem(&sg);
+            pvscsi_get_next_sg_elem(r->dev, &sg);
             trace_pvscsi_convert_sglist(r->req.context, r->sg.dataAddr,
                                         r->sg.resid);
         }
@@ -779,7 +784,8 @@ pvscsi_process_io(PVSCSIState *s)
         smp_rmb();
 
         trace_pvscsi_process_io(next_descr_pa);
-        physical_memory_read(next_descr_pa, &descr, sizeof(descr));
+        address_space_read(&s->dma_as, next_descr_pa, MEMTXATTRS_UNSPECIFIED,
+                           &descr, sizeof(descr));
         descr.context = le64_to_cpu(descr.context);
         descr.dataAddr = le64_to_cpu(descr.dataAddr);
         descr.dataLen = le64_to_cpu(descr.dataLen);
@@ -1230,6 +1236,7 @@ pvscsi_realizefn(PCIDevice *pci_dev, Error **errp)
     /* override default SCSI bus hotplug-handler, with pvscsi's one */
     qbus_set_hotplug_handler(BUS(&s->bus), OBJECT(s));
     pvscsi_reset_state(s);
+    address_space_init(&s->dma_as, get_system_memory(), "pvscsi");
 }
 
 static void
@@ -1241,6 +1248,7 @@ pvscsi_uninit(PCIDevice *pci_dev)
     qemu_bh_delete(s->completion_worker);
 
     pvscsi_cleanup_msi(s);
+    address_space_destroy(&s->dma_as);
 }
 
 static void
