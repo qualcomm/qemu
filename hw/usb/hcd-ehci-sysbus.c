@@ -38,12 +38,25 @@ static const Property ehci_sysbus_properties[] = {
 
 static void usb_ehci_sysbus_realize(DeviceState *dev, Error **errp)
 {
+    ERRP_GUARD();
     SysBusDevice *d = SYS_BUS_DEVICE(dev);
     EHCISysBusState *i = SYS_BUS_EHCI(dev);
     EHCIState *s = &i->ehci;
 
     usb_ehci_realize(s, dev, errp);
     sysbus_init_irq(d, &s->irq);
+    if (*errp) {
+        return;
+    }
+    address_space_init(&i->dma_as, get_system_memory(), "ehci-sysbus");
+    s->as = &i->dma_as;
+}
+
+static void usb_ehci_sysbus_unrealize(DeviceState *dev)
+{
+    EHCISysBusState *i = SYS_BUS_EHCI(dev);
+
+    address_space_destroy(&i->dma_as);
 }
 
 static void usb_ehci_sysbus_reset(DeviceState *dev)
@@ -66,7 +79,6 @@ static void ehci_sysbus_init(Object *obj)
     s->opregbase = sec->opregbase;
     s->portscbase = sec->portscbase;
     s->portnr = sec->portnr;
-    s->as = &address_space_memory;
 
     usb_ehci_init(s, DEVICE(obj));
     sysbus_init_mmio(d, &s->mem);
@@ -89,6 +101,7 @@ static void ehci_sysbus_class_init(ObjectClass *klass, const void *data)
     sec->portnr = EHCI_PORTS;
 
     dc->realize = usb_ehci_sysbus_realize;
+    dc->unrealize = usb_ehci_sysbus_unrealize;
     dc->vmsd = &vmstate_ehci_sysbus;
     device_class_set_props(dc, ehci_sysbus_properties);
     device_class_set_legacy_reset(dc, usb_ehci_sysbus_reset);
