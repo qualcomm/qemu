@@ -239,7 +239,7 @@ static void vfio_ap_realize(DeviceState *dev, Error **errp)
     }
 
     if (!vfio_device_attach(vbasedev->name, vbasedev,
-                            &address_space_memory, errp)) {
+                            vfio_system_address_space(), errp)) {
         goto error;
     }
 
