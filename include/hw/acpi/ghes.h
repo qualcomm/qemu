@@ -25,6 +25,7 @@
 #include "hw/acpi/bios-linker-loader.h"
 #include "qapi/error.h"
 #include "qemu/notify.h"
+#include "system/memory.h"
 
 extern NotifierList acpi_generic_error_notifiers;
 
@@ -88,6 +89,7 @@ typedef struct AcpiGhesState {
     uint64_t hest_addr_le;
     uint64_t hw_error_le;
     bool use_hest_addr; /* True if HEST address is present */
+    AddressSpace as; /* Used to access the error records */
 } AcpiGhesState;
 
 void acpi_build_hest(AcpiGhesState *ags, GArray *table_data,
