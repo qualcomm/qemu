@@ -25,6 +25,7 @@ typedef struct XHCISysbusState {
     /*< public >*/
     XHCIState xhci;
     qemu_irq *irq;
+    AddressSpace dma_as;
 } XHCISysbusState;
 
 void xhci_sysbus_reset(DeviceState *dev);
