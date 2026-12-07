@@ -20,7 +20,7 @@
 #include "hw/hyperv/vmbus-bridge.h"
 #include "hw/hyperv/hyperv-proto.h"
 #include "exec/cpu-common.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "net/net.h"
 #include "net/eth.h"
 #include "net/checksum.h"
@@ -40,6 +40,7 @@ typedef struct HvSynDbg {
     int socket;
     bool has_data_pending;
     uint64_t pending_page_gpa;
+    AddressSpace dma_as;
 } HvSynDbg;
 
 #define HVSYNDBG(obj) OBJECT_CHECK(HvSynDbg, (obj), TYPE_HV_SYNDBG)
@@ -63,10 +64,11 @@ static void set_pending_state(HvSynDbg *syndbg, bool has_pending)
     }
 
     out_len = 1;
-    out_data = physical_memory_map(syndbg->pending_page_gpa, &out_len, 1);
+    out_data = address_space_map(&syndbg->dma_as, syndbg->pending_page_gpa,
+                                 &out_len, 1, MEMTXATTRS_UNSPECIFIED);
     if (out_data) {
         *(uint8_t *)out_data = !!has_pending;
-        physical_memory_unmap(out_data, out_len, 1, out_len);
+        address_space_unmap(&syndbg->dma_as, out_data, out_len, 1, out_len);
     }
 }
 
@@ -111,7 +113,8 @@ static uint16_t handle_send_msg(HvSynDbg *syndbg, uint64_t ingpa,
     int sent_count;
 
     data_len = count;
-    debug_data = physical_memory_map(ingpa, &data_len, 0);
+    debug_data = address_space_map(&syndbg->dma_as, ingpa, &data_len, 0,
+                                   MEMTXATTRS_UNSPECIFIED);
     if (!debug_data || data_len < count) {
         ret = HV_STATUS_INSUFFICIENT_MEMORY;
         goto cleanup;
@@ -136,7 +139,7 @@ static uint16_t handle_send_msg(HvSynDbg *syndbg, uint64_t ingpa,
     ret = HV_STATUS_SUCCESS;
 cleanup:
     if (debug_data) {
-        physical_memory_unmap(debug_data, count, 0, data_len);
+        address_space_unmap(&syndbg->dma_as, debug_data, count, 0, data_len);
     }
 
     return ret;
@@ -225,7 +228,8 @@ static uint16_t handle_recv_msg(HvSynDbg *syndbg, uint64_t outgpa,
         out_len += UDP_PKT_HEADER_SIZE;
     }
     out_requested_len = out_len;
-    out_data = physical_memory_map(outgpa, &out_len, 1);
+    out_data = address_space_map(&syndbg->dma_as, outgpa, &out_len, 1,
+                                 MEMTXATTRS_UNSPECIFIED);
     ret = HV_STATUS_INSUFFICIENT_MEMORY;
     if (!out_data || out_len < out_requested_len) {
         goto cleanup_out_data;
@@ -244,7 +248,7 @@ static uint16_t handle_recv_msg(HvSynDbg *syndbg, uint64_t outgpa,
 
 cleanup_out_data:
     if (out_data) {
-        physical_memory_unmap(out_data, out_len, 1, out_len);
+        address_space_unmap(&syndbg->dma_as, out_data, out_len, 1, out_len);
     }
     return ret;
 }
@@ -354,6 +358,7 @@ static void hv_syndbg_realize(DeviceState *dev, Error **errp)
 
     syndbg->pending_page_gpa = 0;
     syndbg->has_data_pending = false;
+    address_space_init(&syndbg->dma_as, get_system_memory(), TYPE_HV_SYNDBG);
     hyperv_set_syndbg_handler(hv_syndbg_handler, syndbg);
     qemu_set_fd_handler(syndbg->socket, hv_syndbg_recv_event, NULL, syndbg);
 }
@@ -366,6 +371,7 @@ static void hv_syndbg_unrealize(DeviceState *dev)
         qemu_set_fd_handler(syndbg->socket, NULL, NULL, NULL);
         close(syndbg->socket);
     }
+    address_space_destroy(&syndbg->dma_as);
 }
 
 static const VMStateDescription vmstate_hv_syndbg = {
