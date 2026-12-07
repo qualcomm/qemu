@@ -20,6 +20,7 @@ typedef struct Xive2Router {
     SysBusDevice    parent;
 
     XiveFabric *xfb;
+    AddressSpace as;
 } Xive2Router;
 
 #define TYPE_XIVE2_ROUTER "xive2-router"

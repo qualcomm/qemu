@@ -13,7 +13,6 @@
 #include "target/ppc/cpu.h"
 #include "system/cpus.h"
 #include "system/dma.h"
-#include "system/physmem.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/ppc/xive.h"
 #include "hw/ppc/xive2.h"
@@ -242,7 +241,8 @@ static uint32_t xive2_end_get_qentries(Xive2End *end)
     }
 }
 
-void xive2_end_queue_pic_print_info(Xive2End *end, uint32_t width, GString *buf)
+void xive2_end_queue_pic_print_info(AddressSpace *as, Xive2End *end,
+                                    uint32_t width, GString *buf)
 {
     uint64_t qaddr_base = xive2_end_qaddr(end);
     uint32_t qindex = xive_get_field32(END2_W1_PAGE_OFF, end->w1);
@@ -258,7 +258,7 @@ void xive2_end_queue_pic_print_info(Xive2End *end, uint32_t width, GString *buf)
         uint64_t qaddr = qaddr_base + (qindex << 2);
         uint32_t qdata = -1;
 
-        if (dma_memory_read(&address_space_memory, qaddr, &qdata,
+        if (dma_memory_read(as, qaddr, &qdata,
                             sizeof(qdata), MEMTXATTRS_UNSPECIFIED)) {
             qemu_log_mask(LOG_GUEST_ERROR, "XIVE: failed to read EQ @0x%"
                           HWADDR_PRIx "\n", qaddr);
@@ -271,7 +271,8 @@ void xive2_end_queue_pic_print_info(Xive2End *end, uint32_t width, GString *buf)
     g_string_append_printf(buf, "]");
 }
 
-void xive2_end_pic_print_info(Xive2End *end, uint32_t end_idx, GString *buf)
+void xive2_end_pic_print_info(AddressSpace *as, Xive2End *end, uint32_t end_idx,
+                              GString *buf)
 {
     uint64_t qaddr_base = xive2_end_qaddr(end);
     uint32_t qindex = xive_get_field32(END2_W1_PAGE_OFF, end->w1);
@@ -313,7 +314,7 @@ void xive2_end_pic_print_info(Xive2End *end, uint32_t end_idx, GString *buf)
     if (qaddr_base) {
         g_string_append_printf(buf, " eq:@%08"PRIx64"% 6d/%5d ^%d",
                                qaddr_base, qindex, qentries, qgen);
-        xive2_end_queue_pic_print_info(end, 6, buf);
+        xive2_end_queue_pic_print_info(as, end, 6, buf);
     }
     g_string_append_c(buf, '\n');
 }
@@ -390,7 +391,7 @@ void xive2_nvgc_pic_print_info(Xive2Nvgc *nvgc, uint32_t nvgc_idx, GString *buf)
     g_string_append_printf(buf, "\n");
 }
 
-static void xive2_end_enqueue(Xive2End *end, uint32_t data)
+static void xive2_end_enqueue(AddressSpace *as, Xive2End *end, uint32_t data)
 {
     uint64_t qaddr_base = xive2_end_qaddr(end);
     uint32_t qindex = xive_get_field32(END2_W1_PAGE_OFF, end->w1);
@@ -400,7 +401,7 @@ static void xive2_end_enqueue(Xive2End *end, uint32_t data)
     uint32_t qdata = cpu_to_be32((qgen << 31) | (data & 0x7fffffff));
     uint32_t qentries = xive2_end_get_qentries(end);
 
-    if (dma_memory_write(&address_space_memory, qaddr, &qdata, sizeof(qdata),
+    if (dma_memory_write(as, qaddr, &qdata, sizeof(qdata),
                          MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "XIVE: failed to write END data @0x%"
                       HWADDR_PRIx "\n", qaddr);
@@ -874,17 +875,17 @@ static void xive2_tm_pull_ctx_ol(XivePresenter *xptr, XiveTCTX *tctx,
         uint8_t pull_ctxt[REPORT_LINE_GEN1_SIZE];
 
         xive2_tm_report_line_gen1(tctx, pull_ctxt, REPORT_LINE_GEN1_SIZE);
-        result = dma_memory_write(&address_space_memory, phys_addr,
+        result = dma_memory_write(&xrtr->as, phys_addr,
                                   pull_ctxt, REPORT_LINE_GEN1_SIZE,
                                   MEMTXATTRS_UNSPECIFIED);
         assert(result == MEMTX_OK);
     } else {
-        result = dma_memory_write(&address_space_memory, phys_addr,
+        result = dma_memory_write(&xrtr->as, phys_addr,
                                   &tctx->regs, sizeof(tctx->regs),
                                   MEMTXATTRS_UNSPECIFIED);
         assert(result == MEMTX_OK);
         reserved = 0xFFFFFFFF;
-        result = dma_memory_write(&address_space_memory, phys_addr + 12,
+        result = dma_memory_write(&xrtr->as, phys_addr + 12,
                                   &reserved, sizeof(reserved),
                                   MEMTXATTRS_UNSPECIFIED);
         assert(result == MEMTX_OK);
@@ -1171,7 +1172,8 @@ static void xive2_tctx_accept_el(XivePresenter *xptr, XiveTCTX *tctx,
         report_data[0] = (rd >> 8) & 0xff;
         report_data[1] = rd & 0xff;
     }
-    physical_memory_write(phys_addr, report_data, REPORT_LINE_GEN1_SIZE);
+    address_space_write(&xrtr->as, phys_addr, MEMTXATTRS_UNSPECIFIED,
+                        report_data, REPORT_LINE_GEN1_SIZE);
 }
 
 void xive2_tm_ack_os_el(XivePresenter *xptr, XiveTCTX *tctx,
@@ -1644,6 +1646,14 @@ static void xive2_router_realize(DeviceState *dev, Error **errp)
     Xive2Router *xrtr = XIVE2_ROUTER(dev);
 
     assert(xrtr->xfb);
+    address_space_init(&xrtr->as, get_system_memory(), "xive2-router");
+}
+
+static void xive2_router_unrealize(DeviceState *dev)
+{
+    Xive2Router *xrtr = XIVE2_ROUTER(dev);
+
+    address_space_destroy(&xrtr->as);
 }
 
 /*
@@ -1705,7 +1715,7 @@ static void xive2_router_end_notify(Xive2Router *xrtr, uint8_t end_blk,
 
     if (!redistribute && xive2_end_is_enqueue(&end)) {
         trace_xive_end_enqueue(end_blk, end_idx, end_data);
-        xive2_end_enqueue(&end, end_data);
+        xive2_end_enqueue(&xrtr->as, &end, end_data);
         /* Enqueuing event data modifies the EQ toggle and index */
         xive2_router_write_end(xrtr, end_blk, end_idx, &end, 1);
     }
@@ -2001,6 +2011,7 @@ static void xive2_router_class_init(ObjectClass *klass, const void *data)
     device_class_set_props(dc, xive2_router_properties);
     /* Parent is SysBusDeviceClass. No need to call its realize hook */
     dc->realize = xive2_router_realize;
+    dc->unrealize = xive2_router_unrealize;
     xnc->notify = xive2_router_notify;
 }
 
