@@ -92,6 +92,7 @@ struct eTSEC {
     SysBusDevice  busdev;
 
     MemoryRegion  io_area;
+    AddressSpace  dma_as;
 
     eTSEC_Register regs[ETSEC_REG_NUMBER];
 
