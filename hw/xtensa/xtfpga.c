@@ -35,7 +35,7 @@
 #include "hw/core/qdev-properties.h"
 #include "elf.h"
 #include "system/memory.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "exec/tswap.h"
 #include "hw/char/serial-mm.h"
 #include "net/net.h"
@@ -327,6 +327,7 @@ static void xtfpga_init(const XtfpgaBoardDesc *board, MachineState *machine)
         uint32_t tagptr = env->config->sysrom.location[0].addr +
             board->sram_size;
         uint32_t cur_tagptr;
+        AddressSpace *as = CPU(cpu)->as;
         BpMemInfo memory_location = {
             .type = tswap32(MEMORY_TYPE_CONVENTIONAL),
             .start = tswap32(env->config->sysram.location[0].addr),
@@ -355,12 +356,12 @@ static void xtfpga_init(const XtfpgaBoardDesc *board, MachineState *machine)
 
         /* Put kernel bootparameters to the end of that SRAM */
         tagptr = (tagptr - bp_size) & ~0xff;
-        cur_tagptr = put_tag(tagptr, BP_TAG_FIRST, 0, NULL);
-        cur_tagptr = put_tag(cur_tagptr, BP_TAG_MEMORY,
+        cur_tagptr = put_tag(as, tagptr, BP_TAG_FIRST, 0, NULL);
+        cur_tagptr = put_tag(as, cur_tagptr, BP_TAG_MEMORY,
                              sizeof(memory_location), &memory_location);
 
         if (kernel_cmdline) {
-            cur_tagptr = put_tag(cur_tagptr, BP_TAG_COMMAND_LINE,
+            cur_tagptr = put_tag(as, cur_tagptr, BP_TAG_COMMAND_LINE,
                                  strlen(kernel_cmdline) + 1, kernel_cmdline);
         }
         if (dtb_filename) {
@@ -373,8 +374,9 @@ static void xtfpga_init(const XtfpgaBoardDesc *board, MachineState *machine)
                 exit(EXIT_FAILURE);
             }
 
-            physical_memory_write(cur_lowmem, fdt, fdt_size);
-            cur_tagptr = put_tag(cur_tagptr, BP_TAG_FDT,
+            address_space_write(as, cur_lowmem, MEMTXATTRS_UNSPECIFIED, fdt,
+                                fdt_size);
+            cur_tagptr = put_tag(as, cur_tagptr, BP_TAG_FDT,
                                  sizeof(dtb_addr), &dtb_addr);
             cur_lowmem = QEMU_ALIGN_UP(cur_lowmem + fdt_size, 4 * KiB);
             g_free(fdt);
@@ -396,11 +398,11 @@ static void xtfpga_init(const XtfpgaBoardDesc *board, MachineState *machine)
             }
             initrd_location.start = tswap32(cur_lowmem);
             initrd_location.end = tswap32(cur_lowmem + initrd_size);
-            cur_tagptr = put_tag(cur_tagptr, BP_TAG_INITRD,
+            cur_tagptr = put_tag(as, cur_tagptr, BP_TAG_INITRD,
                                  sizeof(initrd_location), &initrd_location);
             cur_lowmem = QEMU_ALIGN_UP(cur_lowmem + initrd_size, 4 * KiB);
         }
-        cur_tagptr = put_tag(cur_tagptr, BP_TAG_LAST, 0, NULL);
+        cur_tagptr = put_tag(as, cur_tagptr, BP_TAG_LAST, 0, NULL);
         env->regs[2] = tagptr;
 
         uint64_t elf_entry;
@@ -452,7 +454,8 @@ static void xtfpga_init(const XtfpgaBoardDesc *board, MachineState *machine)
 
             memcpy(boot + 4, &entry_pc, sizeof(entry_pc));
             memcpy(boot + 8, &entry_a2, sizeof(entry_a2));
-            physical_memory_write(env->pc, boot, boot_sz);
+            address_space_write(CPU(cpu)->as, env->pc, MEMTXATTRS_UNSPECIFIED,
+                                boot, boot_sz);
         }
     } else {
         if (flash) {
