@@ -1741,13 +1741,10 @@ static void sdhci_sysbus_realize(DeviceState *dev, Error **errp)
         return;
     }
 
-    if (s->dma_mr) {
-        s->dma_as = &s->sysbus_dma_as;
-        address_space_init(s->dma_as, s->dma_mr, "sdhci-dma");
-    } else {
-        /* use system_memory() if property "dma" not set */
-        s->dma_as = &address_space_memory;
-    }
+    /* use system_memory() if property "dma" not set */
+    s->dma_as = &s->sysbus_dma_as;
+    address_space_init(s->dma_as, s->dma_mr ?: get_system_memory(),
+                       "sdhci-dma");
 
     sysbus_init_irq(sbd, &s->irq);
 
@@ -1759,10 +1756,7 @@ static void sdhci_sysbus_unrealize(DeviceState *dev)
     SDHCIState *s = SYSBUS_SDHCI(dev);
 
     sdhci_common_unrealize(s);
-
-     if (s->dma_mr) {
-        address_space_destroy(s->dma_as);
-    }
+    address_space_destroy(s->dma_as);
 }
 
 static void sdhci_sysbus_class_init(ObjectClass *klass, const void *data)
