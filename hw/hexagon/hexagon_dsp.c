@@ -27,7 +27,6 @@
 #include "migration/cpu.h"
 #include "system/system.h"
 #include "target/hexagon/internal.h"
-#include "system/physmem.h"
 #include "system/reset.h"
 #include "semihosting/semihost.h"
 
@@ -79,7 +78,7 @@ static void hexagon_load_kernel(HexagonDspMachineState *dms, HexagonCPU *cpu)
     kernel_size = load_elf_ram_sym(hexagon_binfo.kernel_filename, NULL, NULL,
                       NULL, &pentry, NULL, NULL,
                       &hexagon_binfo.kernel_elf_flags, 0, EM_HEXAGON, 0, 0,
-                      &address_space_memory, false, hex_symbol_callback);
+                      NULL, false, hex_symbol_callback);
     current_dms = NULL;
 
     if (kernel_size <= 0) {
@@ -96,17 +95,26 @@ static void hexagon_init_bootstrap(HexagonDspMachineState *dms, HexagonCPU *cpu)
     MachineState *machine = MACHINE(dms);
 
     if (machine->kernel_filename) {
-        uint32_t mem = 1;
-
         hexagon_load_kernel(dms, cpu);
-        if (dms->isdb_secure_flag) {
-            physical_memory_write(dms->isdb_secure_flag,
-                                     &mem, sizeof(mem));
-        }
-        if (dms->isdb_trusted_flag) {
-            physical_memory_write(dms->isdb_trusted_flag,
-                                     &mem, sizeof(mem));
-        }
+    }
+}
+
+/* Must be called once @cpu is realized, so that its address space exists. */
+static void hexagon_set_isdb_flags(HexagonDspMachineState *dms, HexagonCPU *cpu)
+{
+    MachineState *machine = MACHINE(dms);
+    uint32_t mem = 1;
+
+    if (!machine->kernel_filename) {
+        return;
+    }
+    if (dms->isdb_secure_flag) {
+        address_space_write(CPU(cpu)->as, dms->isdb_secure_flag,
+                            MEMTXATTRS_UNSPECIFIED, &mem, sizeof(mem));
+    }
+    if (dms->isdb_trusted_flag) {
+        address_space_write(CPU(cpu)->as, dms->isdb_trusted_flag,
+                            MEMTXATTRS_UNSPECIFIED, &mem, sizeof(mem));
     }
 }
 
@@ -226,6 +234,8 @@ static void hexagon_common_init(MachineState *machine, Rev_t rev,
     for (int i = 0; i < machine->smp.cpus; i++) {
         hex_subsys_realize_cpu(hms, DEVICE(cpus[i]), (i == 0));
     }
+
+    hexagon_set_isdb_flags(dms, cpus[0]);
 }
 
 static void init_mc(MachineClass *mc)
