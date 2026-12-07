@@ -478,7 +478,7 @@ static bool vfio_spapr_container_setup(VFIOContainer *bcontainer,
         scontainer->prereg_listener = vfio_prereg_listener;
 
         memory_listener_register(&scontainer->prereg_listener,
-                                 &address_space_memory);
+                                 vfio_system_address_space());
         if (bcontainer->error) {
             error_propagate_prepend(errp, bcontainer->error,
                     "RAM memory listener initialization failed: ");
