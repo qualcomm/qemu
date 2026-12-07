@@ -355,6 +355,7 @@ struct EHCIPCIState {
     /*< public >*/
 
     EHCIState ehci;
+    AddressSpace no_busmaster_as;
 };
 
 
