@@ -398,19 +398,23 @@ void hmp_print(MonitorHMP *hmp, const QDict *qdict)
 
 void hmp_sum(MonitorHMP *hmp, const QDict *qdict)
 {
+    AddressSpace *as;
     uint32_t addr;
     uint16_t sum;
     uint32_t start = qdict_get_int(qdict, "start");
     uint32_t size = qdict_get_int(qdict, "size");
 
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "hmp-sum");
     sum = 0;
     for(addr = start; addr < (start + size); addr++) {
-        uint8_t val = address_space_ldub(&address_space_memory, addr,
+        uint8_t val = address_space_ldub(as, addr,
                                          MEMTXATTRS_UNSPECIFIED, NULL);
         /* BSD sum algorithm ('sum' Unix command) */
         sum = (sum >> 1) | (sum << 15);
         sum += val;
     }
+    address_space_destroy_free(as);
     monitor_hmp_printf(hmp, "%05d\n", sum);
 }
 
@@ -651,6 +655,7 @@ static void memory_dump(MonitorHMP *hmp, int count, int format, int wsize,
     uint8_t buf[16];
     uint64_t v;
     CPUState *cs = monitor_hmp_get_cpu(hmp);
+    AddressSpace *sysmem_as = NULL;
     const unsigned int addr_width = is_physical ? 8 : (target_long_bits() / 4);
     const bool big_endian = target_big_endian();
 
@@ -689,6 +694,11 @@ static void memory_dump(MonitorHMP *hmp, int count, int format, int wsize,
         break;
     }
 
+    if (is_physical && !cs) {
+        sysmem_as = g_new0(AddressSpace, 1);
+        address_space_init(sysmem_as, get_system_memory(), "hmp-memory-dump");
+    }
+
     while (len > 0) {
         monitor_hmp_printf(hmp, "%0*" PRIx64 ":", addr_width, addr);
         l = len;
@@ -696,7 +706,7 @@ static void memory_dump(MonitorHMP *hmp, int count, int format, int wsize,
             l = line_size;
         }
         if (is_physical) {
-            AddressSpace *as = cs ? cs->as : &address_space_memory;
+            AddressSpace *as = cs ? cs->as : sysmem_as;
             MemTxResult r = address_space_read(as, addr,
                                                MEMTXATTRS_UNSPECIFIED, buf, l);
             if (r != MEMTX_OK) {
@@ -749,6 +759,10 @@ static void memory_dump(MonitorHMP *hmp, int count, int format, int wsize,
         monitor_hmp_printf(hmp, "\n");
         addr += l;
         len -= l;
+    }
+
+    if (sysmem_as) {
+        address_space_destroy_free(sysmem_as);
     }
 }
 
