@@ -438,7 +438,7 @@ static void riscv_aplic_msi_send(RISCVAPLICState *aplic,
     addr |= (uint64_t)(guest_idx & APLIC_xMSICFGADDR_PPN_HART(lhxs));
     addr <<= APLIC_xMSICFGADDR_PPN_SHIFT;
 
-    address_space_stl_le(&address_space_memory, addr,
+    address_space_stl_le(&aplic->msi_as, addr,
                          eiid, MEMTXATTRS_UNSPECIFIED, &result);
     if (result != MEMTX_OK) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: MSI write failed for "
@@ -1034,6 +1034,14 @@ static void riscv_aplic_realize(DeviceState *dev, Error **errp)
     }
 
     msi_nonbroken = true;
+    address_space_init(&aplic->msi_as, get_system_memory(), "riscv-aplic-msi");
+}
+
+static void riscv_aplic_unrealize(DeviceState *dev)
+{
+    RISCVAPLICState *aplic = RISCV_APLIC(dev);
+
+    address_space_destroy(&aplic->msi_as);
 }
 
 static const Property riscv_aplic_properties[] = {
@@ -1096,6 +1104,7 @@ static void riscv_aplic_class_init(ObjectClass *klass, const void *data)
 
     device_class_set_props(dc, riscv_aplic_properties);
     dc->realize = riscv_aplic_realize;
+    dc->unrealize = riscv_aplic_unrealize;
     rc->phases.enter = riscv_aplic_reset_enter;
     dc->vmsd = &vmstate_riscv_aplic;
 }
