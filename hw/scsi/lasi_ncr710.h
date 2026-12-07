@@ -24,6 +24,7 @@ typedef struct LasiNCR710State {
     MemoryRegion mmio;
     qemu_irq lasi_irq;       /* IRQ line to LASI controller */
     NCR710State ncr710;
+    AddressSpace dma_as;
 } LasiNCR710State;
 
 DeviceState *lasi_ncr710_init(MemoryRegion *addr_space, hwaddr hpa,
