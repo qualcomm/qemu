@@ -14,7 +14,9 @@ static void ufs_sysbus_realize(DeviceState *dev, Error **errp)
 {
     SysbusUfsState *s = SYSBUS_UFS(dev);
 
-    if (!ufs_realize(&s->ufs, dev, &address_space_memory, errp)) {
+    address_space_init(&s->dma_as, get_system_memory(), "ufs-sysbus");
+    if (!ufs_realize(&s->ufs, dev, &s->dma_as, errp)) {
+        address_space_destroy(&s->dma_as);
         return;
     }
 
@@ -26,6 +28,7 @@ static void ufs_sysbus_unrealize(DeviceState *dev)
     SysbusUfsState *s = SYSBUS_UFS(dev);
 
     ufs_unrealize(&s->ufs);
+    address_space_destroy(&s->dma_as);
 }
 
 static void ufs_sysbus_init(Object *obj)
