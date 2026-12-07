@@ -926,7 +926,7 @@ static AddressSpace *smmuv3_accel_find_add_as(PCIBus *bus, void *opaque,
      * by the VFIO core to back the system address space.
      *
      * Return the shared_as_sysmem aliased to the global system memory in this
-     * case. Sharing address_space_memory also allows devices under different
+     * case. Sharing this address space also allows devices under different
      * vSMMU instances in the same VM to reuse a single nesting parent HWPT in
      * the VFIO core.
      *
