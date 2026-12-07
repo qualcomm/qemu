@@ -32,7 +32,6 @@
 #include "system/device_tree.h"
 #include "system/cpus.h"
 #include "system/hw_accel.h"
-#include "system/physmem.h"
 #include "system/runstate.h"
 #include "system/qtest.h"
 #include "kvm_ppc.h"
@@ -53,9 +52,14 @@
 #include "migration/blocker.h"
 #include "helper_regs.h"
 
+static AddressSpace *rtas_as(void)
+{
+    return &SPAPR_MACHINE(qdev_get_machine())->as;
+}
+
 uint32_t rtas_ld(target_ulong phys, int n)
 {
-    return ldl_be_phys(&address_space_memory, ppc64_phys_to_real(phys + 4 * n));
+    return ldl_be_phys(rtas_as(), ppc64_phys_to_real(phys + 4 * n));
 }
 
 uint64_t rtas_ldq(target_ulong phys, int n)
@@ -65,7 +69,7 @@ uint64_t rtas_ldq(target_ulong phys, int n)
 
 void rtas_st(target_ulong phys, int n, uint32_t val)
 {
-    stl_be_phys(&address_space_memory, ppc64_phys_to_real(phys + 4 * n), val);
+    stl_be_phys(rtas_as(), ppc64_phys_to_real(phys + 4 * n), val);
 }
 
 static void rtas_display_character(PowerPCCPU *cpu, SpaprMachineState *spapr,
@@ -271,16 +275,18 @@ static void rtas_ibm_suspend_me(PowerPCCPU *cpu, SpaprMachineState *spapr,
     rtas_st(rets, 0, RTAS_OUT_SUCCESS);
 }
 
-static inline int sysparm_st(target_ulong addr, target_ulong len,
-                             const void *val, uint16_t vallen)
+static inline int sysparm_st(AddressSpace *as, target_ulong addr,
+                             target_ulong len, const void *val,
+                             uint16_t vallen)
 {
     hwaddr phys = ppc64_phys_to_real(addr);
 
     if (len < 2) {
         return RTAS_OUT_SYSPARM_PARAM_ERROR;
     }
-    stw_be_phys(&address_space_memory, phys, vallen);
-    physical_memory_write(phys + 2, val, MIN(len - 2, vallen));
+    stw_be_phys(as, phys, vallen);
+    address_space_write(as, phys + 2, MEMTXATTRS_UNSPECIFIED, val,
+                        MIN(len - 2, vallen));
     return RTAS_OUT_SUCCESS;
 }
 
@@ -321,18 +327,20 @@ static void rtas_ibm_get_system_parameter(PowerPCCPU *cpu,
             param_val = g_strconcat(param_val, hostthr_val, NULL);
             g_free(old);
         }
-        ret = sysparm_st(buffer, length, param_val, strlen(param_val) + 1);
+        ret = sysparm_st(&spapr->as, buffer, length, param_val,
+                         strlen(param_val) + 1);
         break;
     }
     case RTAS_SYSPARM_DIAGNOSTICS_RUN_MODE: {
         uint8_t param_val = DIAGNOSTICS_RUN_MODE_DISABLED;
 
-        ret = sysparm_st(buffer, length, &param_val, sizeof(param_val));
+        ret = sysparm_st(&spapr->as, buffer, length, &param_val,
+                         sizeof(param_val));
         break;
     }
     case RTAS_SYSPARM_UUID:
-        ret = sysparm_st(buffer, length, (unsigned char *)&qemu_uuid,
-                         (qemu_uuid_set ? 16 : 0));
+        ret = sysparm_st(&spapr->as, buffer, length,
+                         (unsigned char *)&qemu_uuid, (qemu_uuid_set ? 16 : 0));
         break;
     default:
         ret = RTAS_OUT_NOT_SUPPORTED;
@@ -442,7 +450,8 @@ static void rtas_ibm_os_term(PowerPCCPU *cpu,
         return trigger_fadump_boot(spapr, rets);
     }
 
-    physical_memory_read(msgaddr, msg, sizeof(msg) - 1);
+    address_space_read(&spapr->as, msgaddr, MEMTXATTRS_UNSPECIFIED, msg,
+                       sizeof(msg) - 1);
     msg[sizeof(msg) - 1] = 0;
 
     error_report("OS terminated: %s", msg);
