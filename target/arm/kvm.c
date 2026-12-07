@@ -1744,7 +1744,7 @@ int kvm_arch_fixup_msi_route(struct kvm_irq_routing_entry *route,
     MemoryRegionSection mrs;
     MemoryRegion *mr;
 
-    if (as == &address_space_memory) {
+    if (address_space_is_system_memory(as)) {
         return 0;
     }
 
