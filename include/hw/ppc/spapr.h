@@ -173,6 +173,9 @@ struct SpaprMachineState {
     /*< private >*/
     MachineState parent_obj;
 
+    /* address space used by the machine and hypervisor to access memory */
+    AddressSpace as;
+
     struct SpaprVioBus *vio_bus;
     QLIST_HEAD(, SpaprPhbState) phbs;
     struct SpaprNvram *nvram;
