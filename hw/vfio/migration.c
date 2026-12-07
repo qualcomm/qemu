@@ -1371,7 +1371,7 @@ bool vfio_migration_active(void)
 
 static bool vfio_viommu_preset(VFIODevice *vbasedev)
 {
-    return vbasedev->bcontainer->space->as != &address_space_memory;
+    return !address_space_is_system_memory(vbasedev->bcontainer->space->as);
 }
 
 static bool vfio_dirty_tracking_exceed_limit(VFIODevice *vbasedev)
