@@ -111,8 +111,8 @@ static void sifive_e_machine_init(MachineState *machine)
     for (i = 0; i < sizeof(reset_vec) >> 2; i++) {
         reset_vec[i] = cpu_to_le32(reset_vec[i]);
     }
-    rom_add_blob_fixed_as("mrom.reset", reset_vec, sizeof(reset_vec),
-                          memmap[SIFIVE_E_DEV_MROM].base, &address_space_memory);
+    rom_add_blob_fixed("mrom.reset", reset_vec, sizeof(reset_vec),
+                       memmap[SIFIVE_E_DEV_MROM].base);
 
     riscv_boot_info_init(&boot_info, &s->soc.cpus);
     if (machine->kernel_filename) {
