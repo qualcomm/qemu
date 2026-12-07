@@ -110,6 +110,8 @@ void hmp_info_skeys(MonitorHMP *hmp, const QDict *qdict)
     S390SKeysState *ss = s390_get_skeys_device();
     S390SKeysClass *skeyclass = S390_SKEYS_GET_CLASS(ss);
     uint64_t addr = qdict_get_int(qdict, "addr");
+    AddressSpace *as;
+    bool valid;
     uint8_t key;
     int r;
 
@@ -119,9 +121,13 @@ void hmp_info_skeys(MonitorHMP *hmp, const QDict *qdict)
         return;
     }
 
-    if (!address_space_access_valid(&address_space_memory,
-                                    addr & TARGET_PAGE_MASK, TARGET_PAGE_SIZE,
-                                    false, MEMTXATTRS_UNSPECIFIED)) {
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "info-skeys");
+    valid = address_space_access_valid(as, addr & TARGET_PAGE_MASK,
+                                       TARGET_PAGE_SIZE, false,
+                                       MEMTXATTRS_UNSPECIFIED);
+    address_space_destroy_free(as);
+    if (!valid) {
         monitor_hmp_printf(hmp, "Error: The given address is not valid\n");
         return;
     }
