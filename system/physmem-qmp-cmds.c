@@ -12,7 +12,8 @@
 #include "qapi/qapi-commands-machine.h"
 #include "qapi/qmp/qerror.h"
 #include "hw/core/cpu.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
+#include "system/memory.h"
 #include "migration/misc.h"
 
 void qmp_memsave(uint64_t addr, uint64_t size, const char *filename,
@@ -72,6 +73,7 @@ exit:
 void qmp_pmemsave(uint64_t addr, uint64_t size, const char *filename,
                   Error **errp)
 {
+    AddressSpace *as;
     FILE *f;
     uint64_t l;
     uint8_t buf[1024];
@@ -87,12 +89,14 @@ void qmp_pmemsave(uint64_t addr, uint64_t size, const char *filename,
         return;
     }
 
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "pmemsave");
     while (size != 0) {
         l = sizeof(buf);
         if (l > size) {
             l = size;
         }
-        physical_memory_read(addr, buf, l);
+        address_space_read(as, addr, MEMTXATTRS_UNSPECIFIED, buf, l);
         if (fwrite(buf, 1, l, f) != l) {
             error_setg(errp, "writing memory to '%s' failed",
                        filename);
@@ -103,5 +107,6 @@ void qmp_pmemsave(uint64_t addr, uint64_t size, const char *filename,
     }
 
 exit:
+    address_space_destroy_free(as);
     fclose(f);
 }
