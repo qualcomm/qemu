@@ -30,7 +30,7 @@
 #include "migration/vmstate.h"
 #include "qemu/error-report.h"
 #include "qemu/module.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/reset.h"
 #include "system/runstate.h"
 
@@ -465,7 +465,8 @@ static uint64_t table_translate(S390IOTLBEntry *entry, uint64_t to, int8_t ett,
     uint16_t err = 0;
 
     tx = get_table_index(entry->iova, ett);
-    te = address_space_ldq_be(&address_space_memory, to + tx * sizeof(uint64_t),
+    te = address_space_ldq_be(&s390_get_phb()->sysmem_as,
+                              to + tx * sizeof(uint64_t),
                               MEMTXATTRS_UNSPECIFIED, NULL);
 
     if (!te) {
@@ -547,7 +548,7 @@ static IOMMUTLBEntry s390_translate_iommu(IOMMUMemoryRegion *mr, hwaddr addr,
     uint64_t iova = addr & TARGET_PAGE_MASK;
     uint16_t error = 0;
     IOMMUTLBEntry ret = {
-        .target_as = &address_space_memory,
+        .target_as = &s390_get_phb()->sysmem_as,
         .iova = 0,
         .translated_addr = 0,
         .addr_mask = ~(hwaddr)0,
@@ -730,7 +731,8 @@ static bool set_ind_bit_atomic(uint64_t ind_loc, uint8_t to_be_set)
     /* avoid  multiple fetches */
     uint8_t volatile *ind_addr;
 
-    ind_addr = physical_memory_map(ind_loc, &len, true);
+    ind_addr = address_space_map(&s390_get_phb()->sysmem_as, ind_loc, &len,
+                                 true, MEMTXATTRS_UNSPECIFIED);
     if (!ind_addr) {
         s390_pci_generate_error_event(ERR_EVENT_AIRERR, 0, 0, 0, 0);
         return false;
@@ -740,7 +742,8 @@ static bool set_ind_bit_atomic(uint64_t ind_loc, uint8_t to_be_set)
         expected = actual;
         actual = qatomic_cmpxchg(ind_addr, expected, expected | to_be_set);
     } while (actual != expected);
-    physical_memory_unmap((void *)ind_addr, len, 1, len);
+    address_space_unmap(&s390_get_phb()->sysmem_as, (void *)ind_addr, len, 1,
+                        len);
 
     return (actual & to_be_set) ? false : true;
 }
@@ -949,6 +952,8 @@ static void s390_pcihost_realize(DeviceState *dev, Error **errp)
 
     trace_s390_pcihost("realize");
 
+    address_space_init(&s->sysmem_as, get_system_memory(), "s390-pci-sysmem");
+
     b = pci_register_root_bus(dev, NULL, s390_pci_set_irq, s390_pci_map_irq,
                               NULL, get_system_memory(), get_system_io(), 0,
                               64, TYPE_PCI_BUS);
@@ -987,6 +992,7 @@ static void s390_pcihost_unrealize(DeviceState *dev)
         group = QTAILQ_FIRST(&s->zpci_groups);
         QTAILQ_REMOVE(&s->zpci_groups, group, link);
     }
+    address_space_destroy(&s->sysmem_as);
 }
 
 static int s390_pci_msix_init(S390PCIBusDevice *pbdev)
