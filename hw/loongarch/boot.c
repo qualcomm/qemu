@@ -458,7 +458,7 @@ static void loongarch_direct_kernel_boot(MachineState *ms,
     bp = p;
     size = 1 * MiB;
     init_boot_rom(ms, size, info, p);
-    rom_add_blob_fixed_as("boot_info", bp, size, 0, &address_space_memory);
+    rom_add_blob_fixed("boot_info", bp, size, 0);
 
     /* Load slave boot code at pflash0 . */
     void *boot_code = g_malloc0(VIRT_FLASH0_SIZE);
