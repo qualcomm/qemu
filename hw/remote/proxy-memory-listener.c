@@ -12,6 +12,7 @@
 #include "qemu/range.h"
 #include "system/memory.h"
 #include "system/ramblock.h"
+#include "system/address-spaces.h"
 #include "exec/cpu-common.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
@@ -201,6 +202,8 @@ static void proxy_memory_listener_commit(MemoryListener *listener)
 void proxy_memory_listener_deconfigure(ProxyMemoryListener *proxy_listener)
 {
     memory_listener_unregister(&proxy_listener->listener);
+    address_space_destroy_free(proxy_listener->as);
+    proxy_listener->as = NULL;
 
     proxy_memory_listener_reset(&proxy_listener->listener);
 }
@@ -220,6 +223,8 @@ void proxy_memory_listener_configure(ProxyMemoryListener *proxy_listener,
     proxy_listener->listener.priority = MEMORY_LISTENER_PRIORITY_DEV_BACKEND;
     proxy_listener->listener.name = "proxy";
 
-    memory_listener_register(&proxy_listener->listener,
-                             &address_space_memory);
+    proxy_listener->as = g_new0(AddressSpace, 1);
+    address_space_init(proxy_listener->as, get_system_memory(),
+                       "proxy-memory");
+    memory_listener_register(&proxy_listener->listener, proxy_listener->as);
 }
