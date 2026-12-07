@@ -68,6 +68,8 @@ struct Q800MachineState {
     MemoryRegion ramio;
     MemoryRegion macio;
     MemoryRegion macio_alias;
+    /* address space used to forward accesses to the mac-io alias */
+    AddressSpace macio_as;
     MemoryRegion machine_id;
     MemoryRegion escc_alias;
 };
