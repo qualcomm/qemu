@@ -6,6 +6,8 @@
 #include "qemu/osdep.h"
 #include "qemu/crc32c.h"
 #include "qemu/error-report.h"
+#include "qapi/error.h"
+#include "system/address-spaces.h"
 #include "system/dma.h"
 #include "migration/vmstate.h"
 
@@ -87,7 +89,7 @@ static uint32_t uefi_vars_cmd_mm(uefi_vars_state *uv, bool dma_mode)
 
     /* read header */
     if (dma_mode) {
-        dma_memory_read(&address_space_memory, dma,
+        dma_memory_read(&uv->dma_as, dma,
                         uv->buffer, sizeof(*mhdr),
                         MEMTXATTRS_UNSPECIFIED);
     } else {
@@ -103,7 +105,7 @@ static uint32_t uefi_vars_cmd_mm(uefi_vars_state *uv, bool dma_mode)
 
     /* read buffer (excl header) */
     if (dma_mode) {
-        dma_memory_read(&address_space_memory, dma + sizeof(*mhdr),
+        dma_memory_read(&uv->dma_as, dma + sizeof(*mhdr),
                         uv->buffer + sizeof(*mhdr), mhdr->length,
                         MEMTXATTRS_UNSPECIFIED);
     } else {
@@ -145,7 +147,7 @@ static uint32_t uefi_vars_cmd_mm(uefi_vars_state *uv, bool dma_mode)
 
     /* write buffer */
     if (dma_mode) {
-        dma_memory_write(&address_space_memory, dma,
+        dma_memory_write(&uv->dma_as, dma,
                          uv->buffer, sizeof(*mhdr) + mhdr->length,
                          MEMTXATTRS_UNSPECIFIED);
     } else {
@@ -338,7 +340,19 @@ void uefi_vars_init(Object *obj, uefi_vars_state *uv)
 
 void uefi_vars_realize(uefi_vars_state *uv, Error **errp)
 {
+    ERRP_GUARD();
+
     uefi_vars_json_init(uv, errp);
     uefi_vars_json_load(uv, errp);
     uefi_vars_pcap_init(uv, errp);
+    if (*errp) {
+        return;
+    }
+
+    address_space_init(&uv->dma_as, get_system_memory(), "uefi-vars");
+}
+
+void uefi_vars_unrealize(uefi_vars_state *uv)
+{
+    address_space_destroy(&uv->dma_as);
 }
