@@ -44,6 +44,9 @@ struct PnvOCC {
     /* OCC dynamic model is driven by this timer. */
     QEMUTimer state_machine_timer;
 
+    /* address space used to access the HOMER shared memory */
+    AddressSpace as;
+
     /* OCC Misc interrupt */
     uint64_t occmisc;
 
