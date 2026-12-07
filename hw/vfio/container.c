@@ -21,12 +21,29 @@
 #include "hw/vfio/vfio-device.h" /* vfio_device_reset_handler */
 #include "system/physmem.h"
 #include "system/reset.h"
+#include "system/address-spaces.h"
 #include "vfio-helpers.h"
 
 #include "trace.h"
 
 static QLIST_HEAD(, VFIOAddressSpace) vfio_address_spaces =
     QLIST_HEAD_INITIALIZER(vfio_address_spaces);
+
+/*
+ * Address space shared by the VFIO devices and listeners which use an
+ * untranslated view of system memory, so that they can share containers.
+ * It lives as long as QEMU.
+ */
+AddressSpace *vfio_system_address_space(void)
+{
+    static AddressSpace *as;
+
+    if (!as) {
+        as = g_new0(AddressSpace, 1);
+        address_space_init(as, get_system_memory(), "vfio-system-memory");
+    }
+    return as;
+}
 
 VFIOAddressSpace *vfio_address_space_get(AddressSpace *as)
 {

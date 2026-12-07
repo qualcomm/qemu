@@ -581,7 +581,7 @@ static void vfio_ccw_realize(DeviceState *dev, Error **errp)
     }
 
     if (!vfio_device_attach(cdev->mdevid, vbasedev,
-                            &address_space_memory, errp)) {
+                            vfio_system_address_space(), errp)) {
         goto out_attach_dev_err;
     }
 
