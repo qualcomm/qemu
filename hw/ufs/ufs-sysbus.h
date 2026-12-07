@@ -17,6 +17,7 @@ struct SysbusUfsState {
     SysBusDevice parent_obj;
 
     UfsHc ufs;
+    AddressSpace dma_as;
 };
 
 #endif /* HW_UFS_UFS_SYSBUS_H */
