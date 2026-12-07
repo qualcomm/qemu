@@ -30,7 +30,6 @@
 
 #include "system/block-backend.h"
 #include "system/device_tree.h"
-#include "system/physmem.h"
 #include "system/system.h"
 #include "system/runstate.h"
 #include "migration/vmstate.h"
@@ -90,9 +89,10 @@ static void rtas_nvram_fetch(PowerPCCPU *cpu, SpaprMachineState *spapr,
 
     assert(nvram->buf);
 
-    membuf = physical_memory_map(buffer, &len, true);
+    membuf = address_space_map(&spapr->as, buffer, &len, true,
+                               MEMTXATTRS_UNSPECIFIED);
     memcpy(membuf, nvram->buf + offset, len);
-    physical_memory_unmap(membuf, len, 1, len);
+    address_space_unmap(&spapr->as, membuf, len, 1, len);
 
     rtas_st(rets, 0, RTAS_OUT_SUCCESS);
     rtas_st(rets, 1, len);
@@ -128,7 +128,8 @@ static void rtas_nvram_store(PowerPCCPU *cpu, SpaprMachineState *spapr,
         return;
     }
 
-    membuf = physical_memory_map(buffer, &len, false);
+    membuf = address_space_map(&spapr->as, buffer, &len, false,
+                               MEMTXATTRS_UNSPECIFIED);
 
     ret = 0;
     if (nvram->blk) {
@@ -138,7 +139,7 @@ static void rtas_nvram_store(PowerPCCPU *cpu, SpaprMachineState *spapr,
     assert(nvram->buf);
     memcpy(nvram->buf + offset, membuf, len);
 
-    physical_memory_unmap(membuf, len, 0, len);
+    address_space_unmap(&spapr->as, membuf, len, 0, len);
 
     rtas_st(rets, 0, (ret < 0) ? RTAS_OUT_HW_ERROR : RTAS_OUT_SUCCESS);
     rtas_st(rets, 1, (ret < 0) ? 0 : len);
