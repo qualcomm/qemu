@@ -64,6 +64,7 @@
 #include "hw/core/boards.h"
 #include "qemu/cutils.h"
 #include "system/runstate.h"
+#include "system/address-spaces.h"
 #include "tcg/debuginfo.h"
 
 #include <zlib.h>
@@ -331,6 +332,21 @@ static void *load_at(int fd, off_t offset, size_t size)
 
 #define ELF_CLASS   ELFCLASS32
 #include "elf.h"
+
+/*
+ * Default address space of the loader, used for ROMs for which no address
+ * space is specified. It lives as long as QEMU.
+ */
+static AddressSpace *rom_default_address_space(void)
+{
+    static AddressSpace *as;
+
+    if (!as) {
+        as = g_new0(AddressSpace, 1);
+        address_space_init(as, get_system_memory(), "loader");
+    }
+    return as;
+}
 
 #define SZ              32
 #define elf_word        uint32_t
@@ -1035,7 +1051,7 @@ static void rom_insert(Rom *rom)
 
     /* The user didn't specify an address space, this is the default */
     if (!rom->as) {
-        rom->as = &address_space_memory;
+        rom->as = rom_default_address_space();
     }
 
     rom->committed = false;
