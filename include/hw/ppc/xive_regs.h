@@ -287,8 +287,10 @@ static inline uint64_t xive_end_qaddr(XiveEND *end)
         be32_to_cpu(end->w3);
 }
 
-void xive_end_pic_print_info(XiveEND *end, uint32_t end_idx, GString *buf);
-void xive_end_queue_pic_print_info(XiveEND *end, uint32_t width, GString *buf);
+void xive_end_pic_print_info(AddressSpace *as, XiveEND *end, uint32_t end_idx,
+                             GString *buf);
+void xive_end_queue_pic_print_info(AddressSpace *as, XiveEND *end,
+                                   uint32_t width, GString *buf);
 void xive_end_eas_pic_print_info(XiveEND *end, uint32_t end_idx, GString *buf);
 
 /* Notification Virtual Target (NVT) */

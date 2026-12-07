@@ -379,6 +379,7 @@ struct XiveRouter {
     SysBusDevice    parent;
 
     XiveFabric *xfb;
+    AddressSpace as;
 };
 
 #define TYPE_XIVE_ROUTER "xive-router"
