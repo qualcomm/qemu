@@ -32,7 +32,7 @@
  */
 
 #include "qemu/osdep.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "hw/core/irq.h"
 #include "hw/net/mii.h"
 #include "hw/core/qdev-properties.h"
@@ -283,6 +283,7 @@ struct OpenEthState {
     NICConf conf;
     MemoryRegion reg_io;
     MemoryRegion desc_io;
+    AddressSpace dma_as;
     qemu_irq irq;
 
     Mii mii;
@@ -432,7 +433,8 @@ static ssize_t open_eth_receive(NetClientState *nc,
         }
 #endif
 
-        physical_memory_write(desc->buf_ptr, buf, copy_size);
+        address_space_write(&s->dma_as, desc->buf_ptr, MEMTXATTRS_UNSPECIFIED,
+                            buf, copy_size);
 
         if (GET_REGBIT(s, MODER, PAD) && copy_size < minfl) {
             if (minfl - copy_size > fcsl) {
@@ -444,8 +446,8 @@ static ssize_t open_eth_receive(NetClientState *nc,
                 size_t zero_sz = minfl - copy_size < sizeof(zero) ?
                     minfl - copy_size : sizeof(zero);
 
-                physical_memory_write(desc->buf_ptr + copy_size,
-                        zero, zero_sz);
+                address_space_write(&s->dma_as, desc->buf_ptr + copy_size,
+                                    MEMTXATTRS_UNSPECIFIED, zero, zero_sz);
                 copy_size += zero_sz;
             }
         }
@@ -454,7 +456,8 @@ static ssize_t open_eth_receive(NetClientState *nc,
          * Don't do it if the frame is cut at the MAXFL or padded with 4 or
          * more bytes to the MINFL.
          */
-        physical_memory_write(desc->buf_ptr + copy_size, zero, fcsl);
+        address_space_write(&s->dma_as, desc->buf_ptr + copy_size,
+                            MEMTXATTRS_UNSPECIFIED, zero, fcsl);
         copy_size += fcsl;
 
         SET_FIELD(desc->len_flags, RXD_LEN, copy_size);
@@ -510,7 +513,8 @@ static void open_eth_start_xmit(OpenEthState *s, desc *tx)
     if (len > tx_len) {
         len = tx_len;
     }
-    physical_memory_read(tx->buf_ptr, buf, len);
+    address_space_read(&s->dma_as, tx->buf_ptr, MEMTXATTRS_UNSPECIFIED, buf,
+                       len);
     if (tx_len > len) {
         memset(buf + len, 0, tx_len - len);
     }
@@ -739,6 +743,14 @@ static void sysbus_open_eth_realize(DeviceState *dev, Error **errp)
     s->nic = qemu_new_nic(&net_open_eth_info, &s->conf,
                           object_get_typename(OBJECT(s)), dev->id,
                           &dev->mem_reentrancy_guard, s);
+    address_space_init(&s->dma_as, get_system_memory(), "opencores-eth");
+}
+
+static void sysbus_open_eth_unrealize(DeviceState *dev)
+{
+    OpenEthState *s = OPEN_ETH(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static void qdev_open_eth_reset(DeviceState *dev)
@@ -757,6 +769,7 @@ static void open_eth_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = sysbus_open_eth_realize;
+    dc->unrealize = sysbus_open_eth_unrealize;
     set_bit(DEVICE_CATEGORY_NETWORK, dc->categories);
     dc->desc = "Opencores 10/100 Mbit Ethernet";
     device_class_set_legacy_reset(dc, qdev_open_eth_reset);
