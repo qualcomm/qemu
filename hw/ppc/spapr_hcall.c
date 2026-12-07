@@ -1242,12 +1242,12 @@ target_ulong do_client_architecture_support(PowerPCCPU *cpu,
     /* For the future use: here @ov_table points to the first option vector */
     ov_table = vec;
 
-    ov1_guest = spapr_ovec_parse_vector(ov_table, 1);
+    ov1_guest = spapr_ovec_parse_vector(&spapr->as, ov_table, 1);
     if (!ov1_guest) {
         warn_report("guest didn't provide option vector 1");
         return H_PARAMETER;
     }
-    ov5_guest = spapr_ovec_parse_vector(ov_table, 5);
+    ov5_guest = spapr_ovec_parse_vector(&spapr->as, ov_table, 5);
     if (!ov5_guest) {
         spapr_ovec_cleanup(ov1_guest);
         warn_report("guest didn't provide option vector 5");
