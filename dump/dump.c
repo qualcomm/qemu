@@ -21,7 +21,8 @@
 #include "system/dump.h"
 #include "system/runstate.h"
 #include "system/cpus.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
+#include "system/memory.h"
 #include "qapi/error.h"
 #include "qapi/qapi-commands-dump.h"
 #include "qapi/qapi-events-dump.h"
@@ -123,6 +124,17 @@ static int dump_cleanup(DumpState *s)
         }
     }
     migrate_del_blocker(&dump_migration_blocker);
+
+    if (s->as) {
+        if (s->detached) {
+            bql_lock();
+        }
+        address_space_destroy_free(s->as);
+        s->as = NULL;
+        if (s->detached) {
+            bql_unlock();
+        }
+    }
 
     return 0;
 }
@@ -1800,6 +1812,9 @@ static void dump_init(DumpState *s, int fd, bool has_format,
         return;
     }
 
+    s->as = g_new0(AddressSpace, 1);
+    address_space_init(s->as, get_system_memory(), "dump");
+
     s->has_format = has_format;
     s->format = format;
     s->written_size = 0;
@@ -1901,7 +1916,8 @@ static void dump_init(DumpState *s, int fd, bool has_format,
             warn_report("guest note format is unsupported: %" PRIu16, guest_format);
         } else {
             s->guest_note = g_malloc(size + 1); /* +1 for adding \0 */
-            physical_memory_read(addr, s->guest_note, size);
+            address_space_read(s->as, addr, MEMTXATTRS_UNSPECIFIED,
+                               s->guest_note, size);
 
             get_note_sizes(s, s->guest_note, NULL, &name_size, &desc_size);
             s->guest_note_size = ELF_NOTE_SIZE(note_head_size, name_size,
