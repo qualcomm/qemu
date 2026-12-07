@@ -15,6 +15,9 @@ struct PPCE500MachineState {
      * board supports dynamic sysbus devices
      */
     PlatformBusDevice *pbus_dev;
+
+    /* address space used by the machine to access memory */
+    AddressSpace as;
 };
 
 struct PPCE500MachineClass {
