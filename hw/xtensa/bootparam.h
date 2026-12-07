@@ -2,7 +2,7 @@
 #define HW_XTENSA_BOOTPARAM_H
 
 #include "exec/tswap.h"
-#include "system/physmem.h"
+#include "system/memory.h"
 
 #define BP_TAG_COMMAND_LINE     0x1001  /* command line (0-terminated string)*/
 #define BP_TAG_INITRD           0x1002  /* ramdisk addr and size (bp_meminfo) */
@@ -33,17 +33,18 @@ static inline size_t get_tag_size(size_t data_size)
     return data_size + sizeof(BpTag) + 4;
 }
 
-static inline ram_addr_t put_tag(ram_addr_t addr, uint16_t tag,
-        size_t size, const void *data)
+static inline ram_addr_t put_tag(AddressSpace *as, ram_addr_t addr,
+        uint16_t tag, size_t size, const void *data)
 {
     BpTag bp_tag = {
         .tag = tswap16(tag),
         .size = tswap16((size + 3) & ~3),
     };
 
-    physical_memory_write(addr, &bp_tag, sizeof(bp_tag));
+    address_space_write(as, addr, MEMTXATTRS_UNSPECIFIED, &bp_tag,
+                        sizeof(bp_tag));
     addr += sizeof(bp_tag);
-    physical_memory_write(addr, data, size);
+    address_space_write(as, addr, MEMTXATTRS_UNSPECIFIED, data, size);
     addr += (size + 3) & ~3;
 
     return addr;
