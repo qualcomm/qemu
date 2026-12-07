@@ -30,7 +30,7 @@
 #include "hw/core/sysbus.h"
 #include "hw/char/serial-mm.h"
 #include "hw/block/flash.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 #include "system/system.h"
 #include "system/reset.h"
 #include "hw/core/boards.h"
@@ -126,7 +126,7 @@ static void main_cpu_reset(void *opaque)
 }
 
 #define BINARY_DEVICE_TREE_FILE "virtex-ml507.dtb"
-static int xilinx_load_device_tree(MachineState *machine,
+static int xilinx_load_device_tree(MachineState *machine, AddressSpace *as,
                                    hwaddr addr,
                                    hwaddr initrd_base,
                                    hwaddr initrd_size)
@@ -175,7 +175,7 @@ static int xilinx_load_device_tree(MachineState *machine,
                                 machine->kernel_cmdline);
     if (r < 0)
         fprintf(stderr, "couldn't set /chosen/bootargs\n");
-    physical_memory_write(addr, fdt, fdt_size);
+    address_space_write(as, addr, MEMTXATTRS_UNSPECIFIED, fdt, fdt_size);
 
     /* Set machine->fdt for 'dumpdtb' QMP/HMP command */
     machine->fdt = fdt;
@@ -275,7 +275,7 @@ static void virtex_init(MachineState *machine)
         boot_info.fdt = high + (8192 * 2);
         boot_info.fdt &= ~8191;
 
-        xilinx_load_device_tree(machine, boot_info.fdt,
+        xilinx_load_device_tree(machine, CPU(cpu)->as, boot_info.fdt,
                                 initrd_base, initrd_size);
     }
     env->load_info = &boot_info;
