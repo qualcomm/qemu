@@ -144,6 +144,7 @@ static uint8_t fake_mac_rom[] = {
 static MemTxResult macio_alias_read(void *opaque, hwaddr addr, uint64_t *data,
                                     unsigned size, MemTxAttrs attrs)
 {
+    Q800MachineState *m = opaque;
     MemTxResult r;
     uint32_t val;
 
@@ -152,13 +153,13 @@ static MemTxResult macio_alias_read(void *opaque, hwaddr addr, uint64_t *data,
 
     switch (size) {
     case 4:
-        val = address_space_ldl_be(&address_space_memory, addr, attrs, &r);
+        val = address_space_ldl_be(&m->macio_as, addr, attrs, &r);
         break;
     case 2:
-        val = address_space_lduw_be(&address_space_memory, addr, attrs, &r);
+        val = address_space_lduw_be(&m->macio_as, addr, attrs, &r);
         break;
     case 1:
-        val = address_space_ldub(&address_space_memory, addr, attrs, &r);
+        val = address_space_ldub(&m->macio_as, addr, attrs, &r);
         break;
     default:
         g_assert_not_reached();
@@ -171,6 +172,7 @@ static MemTxResult macio_alias_read(void *opaque, hwaddr addr, uint64_t *data,
 static MemTxResult macio_alias_write(void *opaque, hwaddr addr, uint64_t value,
                                      unsigned size, MemTxAttrs attrs)
 {
+    Q800MachineState *m = opaque;
     MemTxResult r;
 
     addr &= IO_SLICE_MASK;
@@ -178,13 +180,13 @@ static MemTxResult macio_alias_write(void *opaque, hwaddr addr, uint64_t value,
 
     switch (size) {
     case 4:
-        address_space_stl_be(&address_space_memory, addr, value, attrs, &r);
+        address_space_stl_be(&m->macio_as, addr, value, attrs, &r);
         break;
     case 2:
-        address_space_stw_be(&address_space_memory, addr, value, attrs, &r);
+        address_space_stw_be(&m->macio_as, addr, value, attrs, &r);
         break;
     case 1:
-        address_space_stb(&address_space_memory, addr, value, attrs, &r);
+        address_space_stb(&m->macio_as, addr, value, attrs, &r);
         break;
     default:
         g_assert_not_reached();
@@ -304,8 +306,9 @@ static void q800_machine_init(MachineState *machine)
      * Memory from IO_BASE to IO_BASE + IO_SLICE is repeated
      * from IO_BASE + IO_SLICE to IO_BASE + IO_SIZE
      */
+    address_space_init(&m->macio_as, get_system_memory(), "mac-io.alias");
     memory_region_init_io(&m->macio_alias, OBJECT(machine), &macio_alias_ops,
-                          &m->macio, "mac-io.alias", IO_SIZE - IO_SLICE);
+                          m, "mac-io.alias", IO_SIZE - IO_SLICE);
     memory_region_add_subregion(get_system_memory(), IO_BASE + IO_SLICE,
                                 &m->macio_alias);
 
