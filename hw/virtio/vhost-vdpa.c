@@ -629,6 +629,21 @@ static int vhost_vdpa_set_backend_cap(struct vhost_dev *dev)
     return 0;
 }
 
+/*
+ * Address space shared by vhost-vdpa devices to listen to system memory
+ * until a device is started. It lives as long as QEMU.
+ */
+static AddressSpace *vhost_vdpa_system_address_space(void)
+{
+    static AddressSpace *as;
+
+    if (!as) {
+        as = g_new0(AddressSpace, 1);
+        address_space_init(as, get_system_memory(), "vhost-vdpa");
+    }
+    return as;
+}
+
 static int vhost_vdpa_init(struct vhost_dev *dev, void *opaque, Error **errp)
 {
     struct vhost_vdpa *v = opaque;
@@ -1566,7 +1581,8 @@ static int vhost_vdpa_set_owner(struct vhost_dev *dev)
      * uses vIOMMU, it is changed at vhost_vdpa_dev_start.
      */
     v = dev->opaque;
-    memory_listener_register(&v->shared->listener, &address_space_memory);
+    memory_listener_register(&v->shared->listener,
+                             vhost_vdpa_system_address_space());
     v->shared->listener_registered = true;
     return 0;
 }
