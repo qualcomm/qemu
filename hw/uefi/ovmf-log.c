@@ -12,6 +12,7 @@
 #include "hw/core/boards.h"
 #include "hw/i386/x86.h"
 #include "hw/arm/virt.h"
+#include "system/address-spaces.h"
 #include "system/dma.h"
 #include "monitor/hmp.h"
 #include "monitor/monitor.h"
@@ -85,7 +86,8 @@ typedef struct {
 } MemDebugLogMagic;
 
 /* find log buffer in guest memory by searching for the magic cookie */
-static dma_addr_t find_ovmf_log_range(dma_addr_t start, dma_addr_t end)
+static dma_addr_t find_ovmf_log_range(AddressSpace *as,
+                                      dma_addr_t start, dma_addr_t end)
 {
     static const MemDebugLogMagic magic = {
         .magic1 = MEM_DEBUG_LOG_MAGIC1,
@@ -96,7 +98,7 @@ static dma_addr_t find_ovmf_log_range(dma_addr_t start, dma_addr_t end)
     dma_addr_t offset;
 
     for (offset = start; offset < end; offset += step) {
-        if (dma_memory_read(&address_space_memory, offset,
+        if (dma_memory_read(as, offset,
                             &check, sizeof(check),
                             MEMTXATTRS_UNSPECIFIED)) {
             /* dma error -> stop searching */
@@ -109,7 +111,7 @@ static dma_addr_t find_ovmf_log_range(dma_addr_t start, dma_addr_t end)
     return (dma_addr_t)-1;
 }
 
-static dma_addr_t find_ovmf_log(void)
+static dma_addr_t find_ovmf_log(AddressSpace *as)
 {
     MachineState *ms = MACHINE(qdev_get_machine());
     dma_addr_t start, end, offset;
@@ -119,7 +121,7 @@ static dma_addr_t find_ovmf_log(void)
         X86MachineState *x86ms = X86_MACHINE(ms);
 
         /* early log buffer, static allocation in memfd, sec + early pei */
-        offset = find_ovmf_log_range(0x800000, 0x900000);
+        offset = find_ovmf_log_range(as, 0x800000, 0x900000);
         if (offset != -1) {
             return offset;
         }
@@ -130,7 +132,7 @@ static dma_addr_t find_ovmf_log(void)
          */
         end = x86ms->below_4g_mem_size;
         start = end - MIN(end, 128 * MiB);
-        return find_ovmf_log_range(start, end);
+        return find_ovmf_log_range(as, start, end);
     }
 
     if (target_arch() == SYS_EMU_TARGET_AARCH64 &&
@@ -140,13 +142,14 @@ static dma_addr_t find_ovmf_log(void)
         /* edk2 ArmVirt firmware allocations are in the first 128 MB */
         start = vms->memmap[VIRT_MEM].base;
         end = start + 128 * MiB;
-        return find_ovmf_log_range(start, end);
+        return find_ovmf_log_range(as, start, end);
     }
 
     return (dma_addr_t)-1;
 }
 
-static void handle_ovmf_log_range(GString *out,
+static void handle_ovmf_log_range(AddressSpace *as,
+                                  GString *out,
                                   dma_addr_t start,
                                   dma_addr_t end,
                                   Error **errp)
@@ -157,7 +160,7 @@ static void handle_ovmf_log_range(GString *out,
 
     size_t len = end - start;
     g_string_set_size(out, out->len + len);
-    if (dma_memory_read(&address_space_memory, start,
+    if (dma_memory_read(as, start,
                         out->str + (out->len - len),
                         len, MEMTXATTRS_UNSPECIFIED)) {
         error_setg(errp, "can not read firmware log buffer contents");
@@ -165,21 +168,21 @@ static void handle_ovmf_log_range(GString *out,
     }
 }
 
-FirmwareLog *qmp_query_firmware_log(bool have_max_size, uint64_t max_size,
-                                    Error **errp)
+static FirmwareLog *query_firmware_log(AddressSpace *as, bool have_max_size,
+                                       uint64_t max_size, Error **errp)
 {
     MEM_DEBUG_LOG_HDR header;
     dma_addr_t offset, base;
     FirmwareLog *ret;
     g_autoptr(GString) log = g_string_new("");
 
-    offset = find_ovmf_log();
+    offset = find_ovmf_log(as);
     if (offset == -1) {
         error_setg(errp, "firmware log buffer not found");
         return NULL;
     }
 
-    if (dma_memory_read(&address_space_memory, offset,
+    if (dma_memory_read(as, offset,
                         &header, sizeof(header),
                         MEMTXATTRS_UNSPECIFIED)) {
         error_setg(errp, "can not read firmware log buffer header");
@@ -223,14 +226,14 @@ FirmwareLog *qmp_query_firmware_log(bool have_max_size, uint64_t max_size,
     base = offset + header.HeaderSize;
     if (header.DebugLogHeadOffset > header.DebugLogTailOffset) {
         /* wrap around */
-        handle_ovmf_log_range(log,
+        handle_ovmf_log_range(as, log,
                               base + header.DebugLogHeadOffset,
                               base + header.DebugLogSize,
                               errp);
         if (*errp) {
             return NULL;
         }
-        handle_ovmf_log_range(log,
+        handle_ovmf_log_range(as, log,
                               base + 0,
                               base + header.DebugLogTailOffset,
                               errp);
@@ -238,7 +241,7 @@ FirmwareLog *qmp_query_firmware_log(bool have_max_size, uint64_t max_size,
             return NULL;
         }
     } else {
-        handle_ovmf_log_range(log,
+        handle_ovmf_log_range(as, log,
                               base + header.DebugLogHeadOffset,
                               base + header.DebugLogTailOffset,
                               errp);
@@ -253,6 +256,18 @@ FirmwareLog *qmp_query_firmware_log(bool have_max_size, uint64_t max_size,
                                  sizeof(header.FirmwareVersion));
     }
     ret->log = g_base64_encode((const guchar *)log->str, log->len);
+    return ret;
+}
+
+FirmwareLog *qmp_query_firmware_log(bool have_max_size, uint64_t max_size,
+                                    Error **errp)
+{
+    AddressSpace *as = g_new0(AddressSpace, 1);
+    FirmwareLog *ret;
+
+    address_space_init(as, get_system_memory(), "firmware-log");
+    ret = query_firmware_log(as, have_max_size, max_size, errp);
+    address_space_destroy_free(as);
     return ret;
 }
 
