@@ -97,6 +97,8 @@ struct AstroState {
 
     IOMMUMemoryRegion iommu;
     AddressSpace iommu_as;
+    /* untranslated view of system memory, also translation target */
+    AddressSpace sysmem_as;
 };
 
 #endif

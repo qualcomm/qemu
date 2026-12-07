@@ -345,7 +345,7 @@ static IOMMUTLBEntry astro_translate_iommu(IOMMUMemoryRegion *iommu,
 
     index = PDIR_INDEX(addr);
     pdir_ptr = s->tlb_pdir_base + index * sizeof(entry);
-    entry = ldq_le_phys(&address_space_memory, pdir_ptr);
+    entry = ldq_le_phys(&s->sysmem_as, pdir_ptr);
 
     if (!(entry & SBA_PDIR_VALID_BIT)) { /* I/O PDIR entry valid ? */
         /* failure */
@@ -358,7 +358,7 @@ static IOMMUTLBEntry astro_translate_iommu(IOMMUMemoryRegion *iommu,
 
  skip:
     return (IOMMUTLBEntry) {
-        .target_as = &address_space_memory,
+        .target_as = &s->sysmem_as,
         .iova = addr,
         .translated_addr = entry,
         .addr_mask = addr_mask,
@@ -1009,6 +1009,13 @@ static void astro_init(Object *obj)
 {
 }
 
+static void astro_unrealize(DeviceState *obj)
+{
+    AstroState *s = ASTRO_CHIP(obj);
+
+    address_space_destroy(&s->sysmem_as);
+}
+
 static void astro_realize(DeviceState *obj, Error **errp)
 {
     AstroState *s = ASTRO_CHIP(obj);
@@ -1025,6 +1032,7 @@ static void astro_realize(DeviceState *obj, Error **errp)
                              "iommu-astro", UINT64_MAX);
     address_space_init(&s->iommu_as, MEMORY_REGION(&s->iommu),
                        "bm-pci");
+    address_space_init(&s->sysmem_as, get_system_memory(), "astro-sysmem");
 
     /* Create Elroys (PCI host bus chips).  */
     for (i = 0; i < ELROY_NUM; i++) {
@@ -1097,6 +1105,7 @@ static void astro_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, astro_reset);
     dc->vmsd = &vmstate_astro;
     dc->realize = astro_realize;
+    dc->unrealize = astro_unrealize;
     /*
      * astro with elroys are hard part of the newer PA2.0 machines and can not
      * be created without that hardware
