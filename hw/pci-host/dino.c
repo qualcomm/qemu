@@ -386,7 +386,7 @@ static void dino_set_irq(void *opaque, int irq, int level)
         s->ilr = old_ilr | bit;
         if (ena & s->imr) {
             uint32_t iar = (ena & s->icr ? s->iar1 : s->iar0);
-            stl_be_phys(&address_space_memory, iar & -32, iar & 31);
+            stl_be_phys(&s->irq_as, iar & -32, iar & 31);
         }
     } else {
         s->ilr = old_ilr & ~bit;
@@ -476,6 +476,7 @@ static void dino_pcihost_realize(DeviceState *dev, Error **errp)
                                 &s->bm_cpu_alias);
 
     address_space_init(&s->bm_as, &s->bm, "pci-bm");
+    address_space_init(&s->irq_as, get_system_memory(), "dino-irq");
 }
 
 static void dino_pcihost_unrealize(DeviceState *dev)
@@ -483,6 +484,7 @@ static void dino_pcihost_unrealize(DeviceState *dev)
     DinoState *s = DINO_PCI_HOST_BRIDGE(dev);
 
     address_space_destroy(&s->bm_as);
+    address_space_destroy(&s->irq_as);
 }
 
 static const Property dino_pcihost_properties[] = {

@@ -125,6 +125,8 @@ struct DinoState {
     uint32_t reg800[DINO800_REGS];
 
     MemoryRegion this_mem;
+    /* address space used to signal interrupts to the CPU */
+    AddressSpace irq_as;
     MemoryRegion pci_mem;
     MemoryRegion pci_mem_alias[32];
 
