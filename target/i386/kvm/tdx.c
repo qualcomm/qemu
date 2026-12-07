@@ -1228,7 +1228,7 @@ static void tdx_get_quote_completion(TdxGenerateQuoteTask *task)
     qemu_mutex_unlock(&tdx->lock);
 
     if (task->status_code == TDX_VP_GET_QUOTE_SUCCESS) {
-        ret = address_space_write(&address_space_memory, task->payload_gpa,
+        ret = address_space_write(task->as, task->payload_gpa,
                                   MEMTXATTRS_UNSPECIFIED, task->receive_buf,
                                   task->receive_buf_received);
         if (ret != MEMTX_OK) {
@@ -1241,7 +1241,7 @@ static void tdx_get_quote_completion(TdxGenerateQuoteTask *task)
 
     /* Publish the response contents before marking this request completed. */
     smp_wmb();
-    ret = address_space_write(&address_space_memory, task->buf_gpa,
+    ret = address_space_write(task->as, task->buf_gpa,
                               MEMTXATTRS_UNSPECIFIED, &task->hdr,
                               TDX_GET_QUOTE_HDR_SIZE);
     if (ret != MEMTX_OK) {
@@ -1276,7 +1276,7 @@ void tdx_handle_get_quote(X86CPU *cpu, struct kvm_run *run)
         return;
     }
 
-    if (address_space_read(&address_space_memory, buf_gpa, MEMTXATTRS_UNSPECIFIED,
+    if (address_space_read(CPU(cpu)->as, buf_gpa, MEMTXATTRS_UNSPECIFIED,
                            &hdr, TDX_GET_QUOTE_HDR_SIZE) != MEMTX_OK) {
         error_report("TDX: get-quote: failed to read GetQuote header.");
         return;
@@ -1294,7 +1294,7 @@ void tdx_handle_get_quote(X86CPU *cpu, struct kvm_run *run)
 
     if (!tdx_guest->qg_sock_addr) {
         hdr.error_code = cpu_to_le64(TDX_VP_GET_QUOTE_QGS_UNAVAILABLE);
-        if (address_space_write(&address_space_memory, buf_gpa,
+        if (address_space_write(CPU(cpu)->as, buf_gpa,
                                 MEMTXATTRS_UNSPECIFIED,
                                 &hdr, TDX_GET_QUOTE_HDR_SIZE) != MEMTX_OK) {
             error_report("TDX: failed to update GetQuote header.");
@@ -1314,6 +1314,7 @@ void tdx_handle_get_quote(X86CPU *cpu, struct kvm_run *run)
     qemu_mutex_unlock(&tdx_guest->lock);
 
     task = g_new(TdxGenerateQuoteTask, 1);
+    task->as = CPU(cpu)->as;
     task->buf_gpa = buf_gpa;
     task->payload_gpa = buf_gpa + TDX_GET_QUOTE_HDR_SIZE;
     task->payload_len = buf_len - TDX_GET_QUOTE_HDR_SIZE;
@@ -1324,7 +1325,7 @@ void tdx_handle_get_quote(X86CPU *cpu, struct kvm_run *run)
     task->send_data = g_malloc(task->send_data_size);
     task->send_data_sent = 0;
 
-    if (address_space_read(&address_space_memory, task->payload_gpa,
+    if (address_space_read(CPU(cpu)->as, task->payload_gpa,
                            MEMTXATTRS_UNSPECIFIED, task->send_data,
                            task->send_data_size) != MEMTX_OK) {
         goto out_free;
@@ -1332,7 +1333,7 @@ void tdx_handle_get_quote(X86CPU *cpu, struct kvm_run *run)
 
     /* Mark the buffer in-flight. */
     hdr.error_code = cpu_to_le64(TDX_VP_GET_QUOTE_IN_FLIGHT);
-    if (address_space_write(&address_space_memory, buf_gpa,
+    if (address_space_write(CPU(cpu)->as, buf_gpa,
                             MEMTXATTRS_UNSPECIFIED,
                             &hdr, TDX_GET_QUOTE_HDR_SIZE) != MEMTX_OK) {
         goto out_free;
