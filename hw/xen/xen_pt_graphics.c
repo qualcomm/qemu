@@ -6,7 +6,7 @@
 #include "hw/xen/xen_pt.h"
 #include "hw/xen/xen_igd.h"
 #include "xen-host-pci-device.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
 
 static unsigned long igd_guest_opregion;
 static unsigned long igd_host_opregion;
@@ -167,6 +167,7 @@ struct pci_data {
 void xen_pt_setup_vga(XenPCIPassthroughState *s, XenHostPCIDevice *dev,
                      Error **errp)
 {
+    AddressSpace *as;
     unsigned char *bios = NULL;
     struct rom_header *rom;
     int bios_size;
@@ -223,7 +224,10 @@ void xen_pt_setup_vga(XenPCIPassthroughState *s, XenHostPCIDevice *dev,
     }
 
     /* Currently we fixed this address as a primary for legacy BIOS. */
-    physical_memory_write(0xc0000, bios, bios_size);
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "xen-pt-vga-bios");
+    address_space_write(as, 0xc0000, MEMTXATTRS_UNSPECIFIED, bios, bios_size);
+    address_space_destroy_free(as);
 }
 
 uint32_t igd_read_opregion(XenPCIPassthroughState *s)
