@@ -99,7 +99,7 @@ static void hvf_put_segments(CPUState *cs)
     wvmcs(cs->accel->fd, VMCS_GUEST_IA32_EFER, env->efer);
 
     macvm_set_cr4(cs->accel->fd, env->cr[4]);
-    macvm_set_cr0(cs->accel->fd, env->cr[0]);
+    macvm_set_cr0(cs->as, cs->accel->fd, env->cr[0]);
 
     hvf_set_segment(cs, &seg, &env->segs[R_CS], false);
     vmx_write_segment_descriptor(cs, &seg, R_CS);

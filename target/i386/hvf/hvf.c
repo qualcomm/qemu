@@ -928,7 +928,7 @@ static int hvf_handle_vmexit(CPUState *cpu)
 
         switch (cr) {
         case 0x0: {
-            macvm_set_cr0(cpu->accel->fd, RRX(env, reg));
+            macvm_set_cr0(cpu->as, cpu->accel->fd, RRX(env, reg));
             break;
         }
         case 4: {
