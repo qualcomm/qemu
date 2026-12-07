@@ -35,6 +35,7 @@ typedef struct HTIFState {
     hwaddr tohost_offset;
     hwaddr fromhost_offset;
     MemoryRegion mmio;
+    AddressSpace as;
 
     CharFrontend chr;
     uint64_t pending_read;
