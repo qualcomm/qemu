@@ -100,9 +100,9 @@ hwaddr mmu_real2abs(CPUS390XState *env, hwaddr raddr)
     return raddr;
 }
 
-bool mmu_absolute_addr_valid(hwaddr addr, bool is_write)
+bool mmu_absolute_addr_valid(CPUS390XState *env, hwaddr addr, bool is_write)
 {
-    return address_space_access_valid(&address_space_memory,
+    return address_space_access_valid(env_cpu(env)->as,
                                       addr & TARGET_PAGE_MASK,
                                       TARGET_PAGE_SIZE, is_write,
                                       MEMTXATTRS_UNSPECIFIED);
@@ -460,7 +460,7 @@ nodat:
         /* Convert real address -> absolute address */
         *raddr = mmu_real2abs(env, *raddr);
 
-        if (!mmu_absolute_addr_valid(*raddr, rw == MMU_DATA_STORE)) {
+        if (!mmu_absolute_addr_valid(env, *raddr, rw == MMU_DATA_STORE)) {
             *tec = 0; /* unused */
             return PGM_ADDRESSING;
         }
@@ -607,7 +607,7 @@ int mmu_translate_real(CPUS390XState *env, hwaddr raddr, int rw,
 
     *addr = mmu_real2abs(env, raddr & TARGET_PAGE_MASK);
 
-    if (!mmu_absolute_addr_valid(*addr, rw == MMU_DATA_STORE)) {
+    if (!mmu_absolute_addr_valid(env, *addr, rw == MMU_DATA_STORE)) {
         /* unused */
         *tec = 0;
         return PGM_ADDRESSING;

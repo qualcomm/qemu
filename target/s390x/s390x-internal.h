@@ -378,7 +378,8 @@ void probe_write_access(CPUS390XState *env, uint64_t addr, uint64_t len,
 
 /* mmu_helper.c */
 hwaddr mmu_real2abs(CPUS390XState *env, hwaddr raddr);
-bool mmu_absolute_addr_valid(hwaddr addr, bool is_write);
+bool mmu_absolute_addr_valid(CPUS390XState *env, hwaddr addr,
+                             bool is_write);
 /* Special access mode only valid for s390_mmu_translate() */
 #define MMU_S390_LRA        -1
 int s390_mmu_translate(CPUS390XState *env, vaddr vaddr, int rw, uint64_t asc,
