@@ -152,6 +152,7 @@ typedef struct QEMU_PACKED PageDescriptor {
 } PageDescriptor;
 
 typedef struct DumpState {
+    AddressSpace *as;
     GuestPhysBlockList guest_phys_blocks;
     ArchDumpInfo dump_info;
     MemoryMappingList list;

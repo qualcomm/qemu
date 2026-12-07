@@ -10,7 +10,8 @@
 
 #include "qemu/osdep.h"
 #include "system/dump.h"
-#include "system/physmem.h"
+#include "system/address-spaces.h"
+#include "system/memory.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "qemu/target-info.h"
@@ -43,8 +44,8 @@ static size_t win_dump_ctx_size(bool x64)
     return x64 ? sizeof(WinContext64) : sizeof(WinContext32);
 }
 
-static size_t write_run(uint64_t base_page, uint64_t page_count,
-        int fd, Error **errp)
+static size_t write_run(AddressSpace *as, uint64_t base_page,
+        uint64_t page_count, int fd, Error **errp)
 {
     void *buf;
     uint64_t addr = base_page << TARGET_PAGE_BITS;
@@ -56,7 +57,7 @@ static size_t write_run(uint64_t base_page, uint64_t page_count,
     while (size) {
         len = size;
 
-        buf = physical_memory_map(addr, &len, false);
+        buf = address_space_map(as, addr, &len, false, MEMTXATTRS_UNSPECIFIED);
         if (!buf) {
             error_setg(errp, "win-dump: failed to map physical range"
                              " 0x%016" PRIx64 "-0x%016" PRIx64, addr, addr + size - 1);
@@ -65,7 +66,7 @@ static size_t write_run(uint64_t base_page, uint64_t page_count,
 
         l = qemu_write_full(fd, buf, len);
         eno = errno;
-        physical_memory_unmap(buf, addr, false, len);
+        address_space_unmap(as, buf, addr, false, len);
         if (l != len) {
             error_setg_errno(errp, eno, "win-dump: failed to save memory");
             return 0;
@@ -88,7 +89,8 @@ static void write_runs(DumpState *s, WinDumpHeader *h, bool x64, Error **errp)
     for (i = 0; i < WIN_DUMP_FIELD(PhysicalMemoryBlock.NumberOfRuns); i++) {
         BasePage = WIN_DUMP_FIELD(PhysicalMemoryBlock.Run[i].BasePage);
         PageCount = WIN_DUMP_FIELD(PhysicalMemoryBlock.Run[i].PageCount);
-        s->written_size += write_run(BasePage, PageCount, s->fd, &local_err);
+        s->written_size += write_run(s->as, BasePage, PageCount, s->fd,
+                                     &local_err);
         if (local_err) {
             error_propagate(errp, local_err);
             return;
@@ -408,6 +410,7 @@ bool win_dump_available(Error **errp)
 {
     VMCoreInfoState *vmci = vmcoreinfo_find();
     g_autofree uint8_t *note = NULL;
+    AddressSpace *as;
     Error *local_err = NULL;
     WinDumpHeader *h;
     uint32_t size;
@@ -438,7 +441,11 @@ bool win_dump_available(Error **errp)
     }
 
     note = g_malloc(size);
-    physical_memory_read(le64_to_cpu(vmci->vmcoreinfo.paddr), note, size);
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "win-dump");
+    address_space_read(as, le64_to_cpu(vmci->vmcoreinfo.paddr),
+                       MEMTXATTRS_UNSPECIFIED, note, size);
+    address_space_destroy_free(as);
 
     h = (void *)(note + VMCOREINFO_ELF_NOTE_HDR_SIZE);
     if (!check_header(h, &x64, &local_err)) {
