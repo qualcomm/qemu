@@ -36,6 +36,7 @@ struct FTGMAC100State {
     NICConf conf;
     qemu_irq irq;
     MemoryRegion iomem_container;
+    AddressSpace dma_as;
     MemoryRegion iomem;
     MemoryRegion iomem_high;
 
