@@ -14,6 +14,7 @@
 
 #include "hw/core/qdev.h"
 #include "qom/object.h"
+#include "system/memory.h"
 #include "qemu/units.h"
 #include "system/igvm-cfg.h"
 #include "standard-headers/misc/vmlaunchupdate.h"
@@ -26,6 +27,7 @@ typedef struct VMLaunchUpdateState {
     bool disabled;
     bool host_igvm_on_reset;
     ResettableState reset_state;
+    AddressSpace as;
 } VMLaunchUpdateState;
 
 
