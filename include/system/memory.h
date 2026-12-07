@@ -2416,6 +2416,19 @@ MemTxResult memory_region_dispatch_write(MemoryRegion *mr,
 void address_space_init(AddressSpace *as, MemoryRegion *root, const char *name);
 
 /**
+ * address_space_is_system_memory: check if an address space is rooted at
+ * the system memory region
+ *
+ * Several initiators can create their own #AddressSpace on top of
+ * get_system_memory(). Use this to check whether a given address space
+ * gives an untranslated view of system memory, instead of comparing its
+ * address with a specific #AddressSpace.
+ *
+ * @as: the #AddressSpace to check
+ */
+bool address_space_is_system_memory(const AddressSpace *as);
+
+/**
  * address_space_destroy: destroy an address space
  *
  * Releases all resources associated with an address space.  After an
