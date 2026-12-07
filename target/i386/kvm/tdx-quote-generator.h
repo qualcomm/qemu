@@ -55,6 +55,8 @@ struct tdx_get_quote_header {
 };
 
 typedef struct TdxGenerateQuoteTask {
+    /* address space of the vCPU which requested the quote */
+    AddressSpace *as;
     hwaddr buf_gpa;
     hwaddr payload_gpa;
     uint64_t payload_len;
