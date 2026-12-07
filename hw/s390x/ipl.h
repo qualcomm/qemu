@@ -128,7 +128,8 @@ static inline bool ipl_valid_pv_components(IplParameterBlock *iplb)
     return true;
 }
 
-static inline bool ipl_valid_pv_header(IplParameterBlock *iplb)
+static inline bool ipl_valid_pv_header(AddressSpace *as,
+                                       IplParameterBlock *iplb)
 {
         IPLBlockPV *ipib_pv = &iplb->pv;
 
@@ -136,7 +137,7 @@ static inline bool ipl_valid_pv_header(IplParameterBlock *iplb)
             return false;
         }
 
-        if (!address_space_access_valid(&address_space_memory,
+        if (!address_space_access_valid(as,
                                         ipib_pv->pv_header_addr,
                                         ipib_pv->pv_header_len,
                                         false,
@@ -147,13 +148,13 @@ static inline bool ipl_valid_pv_header(IplParameterBlock *iplb)
         return true;
 }
 
-static inline bool iplb_valid_pv(IplParameterBlock *iplb)
+static inline bool iplb_valid_pv(AddressSpace *as, IplParameterBlock *iplb)
 {
     if (iplb->pbt != S390_IPL_TYPE_PV ||
         be32_to_cpu(iplb->len) < S390_IPLB_MIN_PV_LEN) {
         return false;
     }
-    if (!ipl_valid_pv_header(iplb)) {
+    if (!ipl_valid_pv_header(as, iplb)) {
         return false;
     }
     return ipl_valid_pv_components(iplb);
