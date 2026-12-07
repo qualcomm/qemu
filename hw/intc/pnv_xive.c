@@ -129,7 +129,7 @@ static uint64_t pnv_xive_vst_addr_indirect(PnvXive *xive, uint32_t type,
 
     /* Get the page size of the indirect table. */
     vsd_addr = vsd & VSD_ADDRESS_MASK;
-    if (ldq_be_dma(&address_space_memory, vsd_addr, &vsd,
+    if (ldq_be_dma(&XIVE_ROUTER(xive)->as, vsd_addr, &vsd,
                     MEMTXATTRS_UNSPECIFIED)) {
         xive_error(xive, "VST: failed to access %s entry %x @0x%" PRIx64,
                    info->name, idx, vsd_addr);
@@ -157,7 +157,7 @@ static uint64_t pnv_xive_vst_addr_indirect(PnvXive *xive, uint32_t type,
     /* Load the VSD we are looking for, if not already done */
     if (vsd_idx) {
         vsd_addr = vsd_addr + vsd_idx * XIVE_VSD_SIZE;
-        if (ldq_be_dma(&address_space_memory, vsd_addr, &vsd,
+        if (ldq_be_dma(&XIVE_ROUTER(xive)->as, vsd_addr, &vsd,
                        MEMTXATTRS_UNSPECIFIED)) {
             xive_error(xive, "VST: failed to access %s entry %x @0x%"
                        PRIx64, info->name, vsd_idx, vsd_addr);
@@ -210,7 +210,7 @@ static uint64_t pnv_xive_vst_addr_remote(PnvXive *xive, uint32_t type,
 
     remote_addr |= ((uint64_t)idx) << xive->pc_shift;
 
-    vst_addr = address_space_ldq_be(&address_space_memory, remote_addr,
+    vst_addr = address_space_ldq_be(&XIVE_ROUTER(xive)->as, remote_addr,
                                     MEMTXATTRS_UNSPECIFIED, &result);
     if (result != MEMTX_OK) {
         xive_error(xive, "VST: read failed at @0x%"  HWADDR_PRIx
@@ -258,7 +258,7 @@ static int pnv_xive_vst_read(PnvXive *xive, uint32_t type, uint8_t blk,
         return -1;
     }
 
-    result = address_space_read(&address_space_memory, addr,
+    result = address_space_read(&XIVE_ROUTER(xive)->as, addr,
                                 MEMTXATTRS_UNSPECIFIED, data,
                                 info->size);
     if (result != MEMTX_OK) {
@@ -283,11 +283,11 @@ static int pnv_xive_vst_write(PnvXive *xive, uint32_t type, uint8_t blk,
     }
 
     if (word_number == XIVE_VST_WORD_ALL) {
-        result = address_space_write(&address_space_memory, addr,
+        result = address_space_write(&XIVE_ROUTER(xive)->as, addr,
                                      MEMTXATTRS_UNSPECIFIED, data,
                                      info->size);
     } else {
-        result = address_space_write(&address_space_memory,
+        result = address_space_write(&XIVE_ROUTER(xive)->as,
                                      addr + word_number * 4,
                                      MEMTXATTRS_UNSPECIFIED,
                                      data + word_number * 4, 4);
@@ -615,7 +615,7 @@ static uint64_t pnv_xive_vst_per_subpage(PnvXive *xive, uint32_t type)
 
     /* Get the page size of the indirect table. */
     vsd_addr = vsd & VSD_ADDRESS_MASK;
-    if (ldq_be_dma(&address_space_memory, vsd_addr, &vsd,
+    if (ldq_be_dma(&XIVE_ROUTER(xive)->as, vsd_addr, &vsd,
                    MEMTXATTRS_UNSPECIFIED)) {
         xive_error(xive, "VST: failed to access %s entry @0x%" PRIx64,
                    info->name, vsd_addr);
@@ -1414,7 +1414,7 @@ static void pnv_xive_end_notify(XiveRouter *xrtr, XiveEAS *eas)
             be64_to_cpu(eas->w);
 
         /* Forward the store on the remote IC notify page. */
-        address_space_stq_be(&address_space_memory, notif_port, data,
+        address_space_stq_be(&XIVE_ROUTER(xive)->as, notif_port, data,
                              MEMTXATTRS_UNSPECIFIED, &result);
         if (result != MEMTX_OK) {
             xive_error(xive, "IC: Forward notif END %x/%x [%x] failed @%"
