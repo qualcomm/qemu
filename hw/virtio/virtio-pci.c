@@ -1408,11 +1408,7 @@ static bool virtio_pci_iommu_enabled(DeviceState *d)
     PCIDevice *dev = &proxy->pci_dev;
     AddressSpace *dma_as = pci_device_iommu_address_space(dev);
 
-    if (dma_as == &address_space_memory) {
-        return false;
-    }
-
-    return true;
+    return !address_space_is_system_memory(dma_as);
 }
 
 static bool virtio_pci_queue_enabled(DeviceState *d, int n)
