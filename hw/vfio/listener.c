@@ -138,7 +138,7 @@ static void vfio_iommu_map_notify(IOMMUNotifier *n, IOMMUTLBEntry *iotlb)
     trace_vfio_iommu_map_notify(iotlb->perm == IOMMU_NONE ? "UNMAP" : "MAP",
                                 iova, iova + iotlb->addr_mask);
 
-    if (iotlb->target_as != &address_space_memory) {
+    if (!address_space_is_system_memory(iotlb->target_as)) {
         error_setg(&local_err,
                    "Wrong target AS \"%s\", only system memory is allowed",
                    iotlb->target_as->name ? iotlb->target_as->name : "none");
@@ -1100,7 +1100,7 @@ static void vfio_iommu_map_dirty_notify(IOMMUNotifier *n, IOMMUTLBEntry *iotlb)
 
     trace_vfio_iommu_map_dirty_notify(iova, iova + iotlb->addr_mask);
 
-    if (iotlb->target_as != &address_space_memory) {
+    if (!address_space_is_system_memory(iotlb->target_as)) {
         error_setg(&local_err,
                    "Wrong target AS \"%s\", only system memory is allowed",
                    iotlb->target_as->name ? iotlb->target_as->name : "none");

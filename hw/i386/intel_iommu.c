@@ -1613,7 +1613,7 @@ static int vtd_address_space_sync(VTDAddressSpace *vtd_as)
     /* If no MAP notifier registered, we simply invalidate all the cache */
     if (!vtd_as_has_map_notifier(vtd_as)) {
         IOMMU_NOTIFIER_FOREACH(n, &vtd_as->iommu) {
-            memory_region_unmap_iommu_notifier_range(n);
+            memory_region_unmap_iommu_notifier_range(n, &address_space_memory);
         }
         return 0;
     }
