@@ -870,6 +870,8 @@ struct SpaprTceTable {
     int fd;
     MemoryRegion root;
     IOMMUMemoryRegion iommu;
+    /* address space TCE translations target */
+    AddressSpace target_as;
     struct SpaprVioDevice *vdev; /* for @bypass migration compatibility only */
     QLIST_ENTRY(SpaprTceTable) list;
 };
