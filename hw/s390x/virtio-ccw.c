@@ -14,7 +14,6 @@
 #include "qapi/error.h"
 #include "system/address-spaces.h"
 #include "system/kvm.h"
-#include "system/physmem.h"
 #include "net/net.h"
 #include "hw/virtio/virtio.h"
 #include "migration/qemu-file-types.h"
@@ -512,7 +511,7 @@ static int virtio_ccw_cb(SubchDev *sch, CCW1 ccw)
         if (!ccw.cda) {
             ret = -EFAULT;
         } else {
-            address_space_stb(&address_space_memory, ccw.cda, vdev->status,
+            address_space_stb(&dev->as, ccw.cda, vdev->status,
                                         MEMTXATTRS_UNSPECIFIED, NULL);
             sch->curr_status.scsw.count = ccw.count - sizeof(vdev->status);
             ret = 0;
@@ -814,6 +813,7 @@ static void virtio_ccw_device_realize(VirtioCcwDevice *dev, Error **errp)
         goto out_err;
     }
 
+    address_space_init(&dev->as, get_system_memory(), "virtio-ccw");
     return;
 
 out_err:
@@ -842,6 +842,7 @@ static void virtio_ccw_device_unrealize(VirtioCcwDevice *dev)
         release_indicator(&dev->routes.adapter, dev->indicators);
         dev->indicators = NULL;
     }
+    address_space_destroy(&dev->as);
 }
 
 /* DeviceState to VirtioCcwDevice. Note: used on datapath,
@@ -861,8 +862,10 @@ static uint8_t virtio_set_ind_atomic(SubchDev *sch, uint64_t ind_loc,
     hwaddr len = 1;
     /* avoid  multiple fetches */
     uint8_t volatile *ind_addr;
+    VirtioCcwDevice *dev = sch->driver_data;
 
-    ind_addr = physical_memory_map(ind_loc, &len, true);
+    ind_addr = address_space_map(&dev->as, ind_loc, &len, true,
+                                 MEMTXATTRS_UNSPECIFIED);
     if (!ind_addr) {
         error_report("%s(%x.%x.%04x): unable to access indicator",
                      __func__, sch->cssid, sch->ssid, sch->schid);
@@ -874,7 +877,7 @@ static uint8_t virtio_set_ind_atomic(SubchDev *sch, uint64_t ind_loc,
         actual = qatomic_cmpxchg(ind_addr, expected, expected | to_be_set);
     } while (actual != expected);
     trace_virtio_ccw_set_ind(ind_loc, actual, actual | to_be_set);
-    physical_memory_unmap((void *)ind_addr, len, 1, len);
+    address_space_unmap(&dev->as, (void *)ind_addr, len, 1, len);
 
     return actual;
 }
@@ -918,12 +921,12 @@ static void virtio_ccw_notify(DeviceState *d, uint16_t vector)
             }
         } else {
             assert(vector < NR_CLASSIC_INDICATOR_BITS);
-            indicators = address_space_ldq_be(&address_space_memory,
+            indicators = address_space_ldq_be(&dev->as,
                                               dev->indicators->addr,
                                               MEMTXATTRS_UNSPECIFIED,
                                               NULL);
             indicators |= 1ULL << vector;
-            address_space_stq_be(&address_space_memory, dev->indicators->addr,
+            address_space_stq_be(&dev->as, dev->indicators->addr,
                                  indicators, MEMTXATTRS_UNSPECIFIED, NULL);
             css_conditional_io_interrupt(sch);
         }
@@ -931,12 +934,12 @@ static void virtio_ccw_notify(DeviceState *d, uint16_t vector)
         if (!dev->indicators2) {
             return;
         }
-        indicators = address_space_ldq_be(&address_space_memory,
+        indicators = address_space_ldq_be(&dev->as,
                                           dev->indicators2->addr,
                                           MEMTXATTRS_UNSPECIFIED,
                                           NULL);
         indicators |= 1ULL;
-        address_space_stq_be(&address_space_memory, dev->indicators2->addr,
+        address_space_stq_be(&dev->as, dev->indicators2->addr,
                              indicators, MEMTXATTRS_UNSPECIFIED, NULL);
         css_conditional_io_interrupt(sch);
     }
