@@ -70,6 +70,8 @@ struct VirtioCcwDevice {
     int revision;
     uint32_t max_rev;
     VirtioBusState bus;
+    /* used by the device to access memory */
+    AddressSpace as;
     uint32_t flags;
     uint8_t thinint_isc;
     AdapterRoutes routes;
