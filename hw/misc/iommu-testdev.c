@@ -24,6 +24,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(IOMMUTestDevState, IOMMU_TESTDEV)
 struct IOMMUTestDevState {
     PCIDevice parent_obj;
     MemoryRegion bar0;
+    /* Untranslated view of memory, to check the result of DMA */
+    AddressSpace phys_as;
     uint64_t dma_vaddr;
     uint64_t dma_paddr;
     uint32_t dma_len;
@@ -115,7 +117,7 @@ static void iommu_testdev_maybe_run_dma(IOMMUTestDevState *s)
     /* Step 2: Read back from the same DMA address */
     trace_iommu_testdev_dma_read(s->dma_vaddr, s->dma_len);
 
-    read_res = address_space_read(&address_space_memory, s->dma_paddr,
+    read_res = address_space_read(&s->phys_as, s->dma_paddr,
                                   attrs, read_buf, s->dma_len);
 
     if (read_res != MEMTX_OK) {
@@ -270,6 +272,14 @@ static void iommu_testdev_realize(PCIDevice *pdev, Error **errp)
     memory_region_init_io(&s->bar0, OBJECT(pdev), &iommu_testdev_mmio_ops, s,
                           TYPE_IOMMU_TESTDEV ".bar0", BAR0_SIZE);
     pci_register_bar(pdev, 0, PCI_BASE_ADDRESS_SPACE_MEMORY, &s->bar0);
+    address_space_init(&s->phys_as, get_system_memory(), "iommu-testdev-phys");
+}
+
+static void iommu_testdev_exit(PCIDevice *pdev)
+{
+    IOMMUTestDevState *s = IOMMU_TESTDEV(pdev);
+
+    address_space_destroy(&s->phys_as);
 }
 
 static void iommu_testdev_reset(DeviceState *dev)
@@ -290,6 +300,7 @@ static void iommu_testdev_class_init(ObjectClass *klass, const void *data)
     PCIDeviceClass *pc = PCI_DEVICE_CLASS(klass);
 
     pc->realize = iommu_testdev_realize;
+    pc->exit = iommu_testdev_exit;
     pc->vendor_id = IOMMU_TESTDEV_VENDOR_ID;
     pc->device_id = IOMMU_TESTDEV_DEVICE_ID;
     pc->revision = 0;
