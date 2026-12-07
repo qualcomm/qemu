@@ -56,7 +56,7 @@ static void lasi_82596_mem_write(void *opaque, hwaddr addr,
          * Provided for SeaBIOS only. Write MAC of Network card to addr @val.
          * Needed for the PDC_LAN_STATION_ID_READ PDC call.
          */
-        address_space_write(&address_space_memory, val,
+        address_space_write(&d->state.dma_as, val,
                             MEMTXATTRS_UNSPECIFIED, d->state.conf.macaddr.a,
                             ETH_ALEN);
         break;
@@ -127,6 +127,13 @@ static void lasi_82596_realize(DeviceState *dev, Error **errp)
     i82596_common_init(dev, s, &net_lasi_82596_info);
 }
 
+static void lasi_82596_unrealize(DeviceState *dev)
+{
+    SysBusI82596State *d = SYSBUS_I82596(dev);
+
+    i82596_common_unrealize(&d->state);
+}
+
 static void lasi_82596_reset(DeviceState *dev)
 {
     SysBusI82596State *d = SYSBUS_I82596(dev);
@@ -157,6 +164,7 @@ static void lasi_82596_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = lasi_82596_realize;
+    dc->unrealize = lasi_82596_unrealize;
     set_bit(DEVICE_CATEGORY_NETWORK, dc->categories);
     dc->fw_name = "ethernet";
     device_class_set_legacy_reset(dc, lasi_82596_reset);

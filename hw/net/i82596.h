@@ -21,6 +21,7 @@ typedef struct I82596State_st I82596State;
 struct I82596State_st {
     MemoryRegion mmio;
     MemoryRegion *as;
+    AddressSpace dma_as;
     qemu_irq irq;
     NICState *nic;
     NICConf conf;
@@ -100,5 +101,6 @@ void i82596_set_link_status(NetClientState *nc);
 void i82596_poll(NetClientState *nc, bool enable);
 void i82596_common_init(DeviceState *dev, I82596State *s,
                         NetClientInfo *info);
+void i82596_common_unrealize(I82596State *s);
 extern const VMStateDescription vmstate_i82596;
 #endif
