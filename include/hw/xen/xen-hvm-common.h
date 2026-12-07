@@ -70,6 +70,8 @@ typedef struct XenIOState {
 
     struct xs_handle *xenstore;
     MemoryListener memory_listener;
+    /* address space used to access guest memory and track its mappings */
+    AddressSpace memory_as;
     MemoryListener io_listener;
     QLIST_HEAD(, XenPciDevice) dev_list;
     DeviceListener device_listener;
@@ -94,5 +96,5 @@ void xen_register_ioreq(XenIOState *state, unsigned int max_cpus,
                         const MemoryListener *xen_memory_listener,
                         bool mapcache);
 
-void cpu_ioreq_pio(ioreq_t *req);
+void cpu_ioreq_pio(XenIOState *state, ioreq_t *req);
 #endif /* HW_XEN_HVM_COMMON_H */

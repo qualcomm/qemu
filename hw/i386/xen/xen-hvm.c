@@ -552,7 +552,7 @@ static void handle_vmport_ioreq(XenIOState *state, ioreq_t *req)
 
     current_cpu = state->cpu_by_vcpu_id[state->send_vcpu];
     regs_to_cpu(vmport_regs, req);
-    cpu_ioreq_pio(req);
+    cpu_ioreq_pio(state, req);
     regs_from_cpu(vmport_regs);
     current_cpu = NULL;
 }
