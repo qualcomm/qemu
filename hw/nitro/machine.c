@@ -135,6 +135,7 @@ static void nitro_machine_init(MachineState *machine)
     const char *cpu_type = machine->cpu_type;
     g_autofree char *eif_data = NULL;
     gsize eif_size;
+    AddressSpace *as;
 
     if (!nitro_enabled()) {
         error_report("The 'nitro' machine requires -accel nitro");
@@ -189,8 +190,11 @@ static void nitro_machine_init(MachineState *machine)
         g_free(kernel_data);
     }
 
-    address_space_write(&address_space_memory, EIF_LOAD_ADDR,
-                        MEMTXATTRS_UNSPECIFIED, eif_data, eif_size);
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "nitro-eif");
+    address_space_write(as, EIF_LOAD_ADDR, MEMTXATTRS_UNSPECIFIED, eif_data,
+                        eif_size);
+    address_space_destroy_free(as);
 
     if (defaults_enabled()) {
         NitroVsockBridge *bridge = nitro_vsock_bridge_create();
