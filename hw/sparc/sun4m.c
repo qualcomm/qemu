@@ -564,15 +564,18 @@ static void idreg_init(hwaddr addr)
 {
     DeviceState *dev;
     SysBusDevice *s;
+    AddressSpace *as;
 
     dev = qdev_new(TYPE_MACIO_ID_REGISTER);
     s = SYS_BUS_DEVICE(dev);
     sysbus_realize_and_unref(s, &error_fatal);
 
     sysbus_mmio_map(s, 0, addr);
-    address_space_write_rom(&address_space_memory, addr,
-                            MEMTXATTRS_UNSPECIFIED,
+    as = g_new0(AddressSpace, 1);
+    address_space_init(as, get_system_memory(), "idreg");
+    address_space_write_rom(as, addr, MEMTXATTRS_UNSPECIFIED,
                             idreg_data, sizeof(idreg_data));
+    address_space_destroy_free(as);
 }
 
 OBJECT_DECLARE_SIMPLE_TYPE(IDRegState, MACIO_ID_REGISTER)
