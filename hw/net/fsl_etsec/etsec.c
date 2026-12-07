@@ -27,6 +27,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "system/address-spaces.h"
 #include "hw/core/sysbus.h"
 #include "hw/core/irq.h"
 #include "hw/net/mii.h"
@@ -399,6 +400,14 @@ static void etsec_realize(DeviceState *dev, Error **errp)
     ptimer_transaction_begin(etsec->ptimer);
     ptimer_set_freq(etsec->ptimer, 100);
     ptimer_transaction_commit(etsec->ptimer);
+    address_space_init(&etsec->dma_as, get_system_memory(), "fsl-etsec");
+}
+
+static void etsec_unrealize(DeviceState *dev)
+{
+    eTSEC *etsec = ETSEC_COMMON(dev);
+
+    address_space_destroy(&etsec->dma_as);
 }
 
 static void etsec_instance_init(Object *obj)
@@ -424,6 +433,7 @@ static void etsec_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = etsec_realize;
+    dc->unrealize = etsec_unrealize;
     dc->desc = "Freescale Enhanced Three-Speed Ethernet Controller";
     device_class_set_legacy_reset(dc, etsec_reset);
     device_class_set_props(dc, etsec_properties);
