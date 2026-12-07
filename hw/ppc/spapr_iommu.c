@@ -120,7 +120,7 @@ static IOMMUTLBEntry spapr_tce_translate_iommu(IOMMUMemoryRegion *iommu,
     SpaprTceTable *tcet = container_of(iommu, SpaprTceTable, iommu);
     uint64_t tce;
     IOMMUTLBEntry ret = {
-        .target_as = &address_space_memory,
+        .target_as = &tcet->target_as,
         .iova = 0,
         .translated_addr = 0,
         .addr_mask = ~(hwaddr)0,
@@ -328,6 +328,8 @@ static void spapr_tce_table_realize(DeviceState *dev, Error **errp)
                              tcetobj, tmp, 0);
     g_free(tmp);
 
+    address_space_init(&tcet->target_as, get_system_memory(), "tce-target");
+
     QLIST_INSERT_HEAD(&spapr_tce_tables, tcet, list);
 
     vmstate_register(VMSTATE_IF(tcet), tcet->liobn, &vmstate_spapr_tce_table,
@@ -438,6 +440,7 @@ static void spapr_tce_table_unrealize(DeviceState *dev)
     QLIST_REMOVE(tcet, list);
 
     spapr_tce_table_disable(tcet);
+    address_space_destroy(&tcet->target_as);
 }
 
 MemoryRegion *spapr_tce_get_iommu(SpaprTceTable *tcet)
@@ -470,7 +473,7 @@ static target_ulong put_tce_emu(SpaprTceTable *tcet, target_ulong ioba,
 
     tcet->table[index] = tce;
 
-    event.entry.target_as = &address_space_memory,
+    event.entry.target_as = &tcet->target_as,
     event.entry.iova = (ioba - tcet->bus_offset) & page_mask;
     event.entry.translated_addr = tce & page_mask;
     event.entry.addr_mask = ~page_mask;
