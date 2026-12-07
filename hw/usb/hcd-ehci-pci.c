@@ -67,6 +67,8 @@ static void usb_ehci_pci_realize(PCIDevice *dev, Error **errp)
 
     s->irq = pci_allocate_irq(dev);
     s->as = pci_get_address_space(dev);
+    address_space_init(&i->no_busmaster_as, get_system_memory(),
+                       "ehci-pci-no-busmaster");
 
     usb_ehci_realize(s, DEVICE(dev), NULL);
     pci_register_bar(dev, 0, PCI_BASE_ADDRESS_SPACE_MEMORY, &s->mem);
@@ -106,6 +108,7 @@ static void usb_ehci_pci_exit(PCIDevice *dev)
     EHCIState *s = &i->ehci;
 
     usb_ehci_unrealize(s, DEVICE(dev));
+    address_space_destroy(&i->no_busmaster_as);
 
     g_free(s->irq);
     s->irq = NULL;
@@ -132,7 +135,7 @@ static void usb_ehci_pci_write_config(PCIDevice *dev, uint32_t addr,
         return;
     }
     busmaster = pci_get_word(dev->config + PCI_COMMAND) & PCI_COMMAND_MASTER;
-    i->ehci.as = busmaster ? pci_get_address_space(dev) : &address_space_memory;
+    i->ehci.as = busmaster ? pci_get_address_space(dev) : &i->no_busmaster_as;
 }
 
 static const Property ehci_pci_properties[] = {
