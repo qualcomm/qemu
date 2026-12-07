@@ -516,11 +516,17 @@ nvmm_io_callback(struct nvmm_io *io)
     current_cpu->vcpu_dirty = false;
 }
 
+/*
+ * Address space used to access guest memory and track its mappings. The
+ * accelerator lives as long as QEMU, so it is never destroyed.
+ */
+static AddressSpace nvmm_memory_as;
+
 static void
 nvmm_mem_callback(struct nvmm_mem *mem)
 {
     /* TODO: Get CPUState via mem->vcpu? */
-    address_space_rw(&address_space_memory, mem->gpa, MEMTXATTRS_UNSPECIFIED,
+    address_space_rw(&nvmm_memory_as, mem->gpa, MEMTXATTRS_UNSPECIFIED,
                      mem->data, mem->size, mem->write);
 
     /* Needed, otherwise infinite loop. */
@@ -1191,7 +1197,8 @@ nvmm_accel_init(AccelState *as, MachineState *ms)
         return -err;
     }
 
-    memory_listener_register(&nvmm_memory_listener, &address_space_memory);
+    address_space_init(&nvmm_memory_as, get_system_memory(), "nvmm-memory");
+    memory_listener_register(&nvmm_memory_listener, &nvmm_memory_as);
     ram_block_notifier_add(&nvmm_ram_notifier);
 
     printf("NetBSD Virtual Machine Monitor accelerator is operational\n");
