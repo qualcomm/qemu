@@ -252,6 +252,7 @@ struct NPCM7xxEMCState {
     /*< public >*/
 
     MemoryRegion iomem;
+    AddressSpace dma_as;
 
     qemu_irq tx_irq;
     qemu_irq rx_irq;
