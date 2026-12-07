@@ -227,7 +227,7 @@ uint64_t hex_board_load_elf(const char *filename,
 
     if (load_elf_ram_sym(filename, NULL, translate, opaque, &entry, NULL,
                          high, NULL, 0, EM_HEXAGON, 0, 0,
-                         &address_space_memory, false, NULL) <= 0) {
+                         NULL, false, NULL) <= 0) {
         error_report("error loading '%s'", filename);
         exit(1);
     }
@@ -321,8 +321,8 @@ static void hex_board_load_initrd(MachineState *ms, hwaddr ram_end,
         exit(1);
     }
 
-    size = load_image_targphys_as(ms->initrd_filename, start, ram_end - start,
-                                  &address_space_memory, &error_fatal);
+    size = load_image_targphys(ms->initrd_filename, start, ram_end - start,
+                               &error_fatal);
 
     qemu_fdt_setprop_u64(ms->fdt, "/chosen", "linux,initrd-start", start);
     qemu_fdt_setprop_u64(ms->fdt, "/chosen", "linux,initrd-end", start + size);
@@ -367,19 +367,16 @@ uint64_t hex_board_load_vm_guest(MachineState *ms, const char *firmware,
     stub[STUB_FDT_LO] = cpu_to_le32(extract64(*fdt_addr, 0, 32));
     stub[STUB_FDT_HI] = cpu_to_le32(extract64(*fdt_addr, 32, 32));
     stub[STUB_ENTRY_ADDR] = cpu_to_le32(extract64(firmware_entry, 0, 32));
-    rom_add_blob_fixed_as("bootloader", stub, sizeof(stub), stub_base,
-                          &address_space_memory);
+    rom_add_blob_fixed("bootloader", stub, sizeof(stub), stub_base);
 
     return stub_base;
 }
 
 void hex_board_load_fdt(MachineState *ms, int fdt_size, hwaddr addr)
 {
-    rom_add_blob_fixed_as("fdt", ms->fdt, fdt_size, addr,
-                          &address_space_memory);
-    qemu_register_reset_nosnapshotload(
-        qemu_fdt_randomize_seeds,
-        rom_ptr_for_as(&address_space_memory, addr, fdt_size));
+    rom_add_blob_fixed("fdt", ms->fdt, fdt_size, addr);
+    qemu_register_reset_nosnapshotload(qemu_fdt_randomize_seeds,
+                                       rom_ptr(addr, fdt_size));
 }
 
 static void hex_board_cpu_reset(void *opaque)

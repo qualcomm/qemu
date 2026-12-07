@@ -181,9 +181,8 @@ void hex_subsys_create(HexagonCommonMachineState *hms,
     for (i = 0; i < ARRAY_SIZE(hms->cfgtable_data); i++) {
         hms->cfgtable_data[i] = cpu_to_le32(m_cfg->cfgtable.raw[i]);
     }
-    rom_add_blob_fixed_as("config_table.rom", hms->cfgtable_data,
-                           sizeof(m_cfg->cfgtable), m_cfg->cfgbase,
-                           &address_space_memory);
+    rom_add_blob_fixed("config_table.rom", hms->cfgtable_data,
+                       sizeof(m_cfg->cfgtable), m_cfg->cfgbase);
 
     if (m_cfg->cfgtable.vtcm_size_kb > 0) {
         memory_region_init_ram(&hms->vtcm, NULL, "vtcm.ram",
