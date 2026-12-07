@@ -68,6 +68,8 @@ struct MshvSwBreakpoint {
 struct MshvState {
     AccelState parent_obj;
     int vm;
+    /* address space tracked by memory_listener, used to access memory */
+    AddressSpace memory_as;
     MshvMemoryListener memory_listener;
     /* number of listeners */
     int nr_as;
