@@ -280,32 +280,34 @@ static void imx_phy_write(IMXFECState *s, int reg, uint32_t val)
     lan9118_phy_write(&s->mii, reg, val);
 }
 
-static void imx_fec_read_bd(IMXFECBufDesc *bd, dma_addr_t addr)
+static void imx_fec_read_bd(IMXFECState *s, IMXFECBufDesc *bd, dma_addr_t addr)
 {
-    dma_memory_read(&address_space_memory, addr, bd, sizeof(*bd),
+    dma_memory_read(&s->dma_as, addr, bd, sizeof(*bd),
                     MEMTXATTRS_UNSPECIFIED);
 
     trace_imx_fec_read_bd(addr, bd->flags, bd->length, bd->data);
 }
 
-static void imx_fec_write_bd(IMXFECBufDesc *bd, dma_addr_t addr)
+static void imx_fec_write_bd(IMXFECState *s, IMXFECBufDesc *bd, dma_addr_t addr)
 {
-    dma_memory_write(&address_space_memory, addr, bd, sizeof(*bd),
+    dma_memory_write(&s->dma_as, addr, bd, sizeof(*bd),
                      MEMTXATTRS_UNSPECIFIED);
 }
 
-static void imx_enet_read_bd(IMXENETBufDesc *bd, dma_addr_t addr)
+static void imx_enet_read_bd(IMXFECState *s,
+                             IMXENETBufDesc *bd, dma_addr_t addr)
 {
-    dma_memory_read(&address_space_memory, addr, bd, sizeof(*bd),
+    dma_memory_read(&s->dma_as, addr, bd, sizeof(*bd),
                     MEMTXATTRS_UNSPECIFIED);
 
     trace_imx_enet_read_bd(addr, bd->flags, bd->length, bd->data,
                    bd->option, bd->status);
 }
 
-static void imx_enet_write_bd(IMXENETBufDesc *bd, dma_addr_t addr)
+static void imx_enet_write_bd(IMXFECState *s,
+                              IMXENETBufDesc *bd, dma_addr_t addr)
 {
-    dma_memory_write(&address_space_memory, addr, bd, sizeof(*bd),
+    dma_memory_write(&s->dma_as, addr, bd, sizeof(*bd),
                      MEMTXATTRS_UNSPECIFIED);
 }
 
@@ -360,7 +362,7 @@ static void imx_fec_do_tx(IMXFECState *s)
         IMXFECBufDesc bd;
         int len;
 
-        imx_fec_read_bd(&bd, addr);
+        imx_fec_read_bd(s, &bd, addr);
         if ((bd.flags & ENET_BD_R) == 0) {
 
             /* Run out of descriptors to transmit.  */
@@ -373,7 +375,7 @@ static void imx_fec_do_tx(IMXFECState *s)
             len = ENET_MAX_FRAME_SIZE - frame_size;
             s->regs[ENET_EIR] |= ENET_INT_BABT;
         }
-        dma_memory_read(&address_space_memory, bd.data, ptr, len,
+        dma_memory_read(&s->dma_as, bd.data, ptr, len,
                         MEMTXATTRS_UNSPECIFIED);
         ptr += len;
         frame_size += len;
@@ -387,7 +389,7 @@ static void imx_fec_do_tx(IMXFECState *s)
         s->regs[ENET_EIR] |= ENET_INT_TXB;
         bd.flags &= ~ENET_BD_R;
         /* Write back the modified descriptor.  */
-        imx_fec_write_bd(&bd, addr);
+        imx_fec_write_bd(s, &bd, addr);
         /* Advance to the next descriptor.  */
         if ((bd.flags & ENET_BD_W) != 0) {
             addr = s->regs[ENET_TDSR];
@@ -442,7 +444,7 @@ static void imx_enet_do_tx(IMXFECState *s, uint32_t index)
         IMXENETBufDesc bd;
         int len;
 
-        imx_enet_read_bd(&bd, addr);
+        imx_enet_read_bd(s, &bd, addr);
         if ((bd.flags & ENET_BD_R) == 0) {
             /* Run out of descriptors to transmit.  */
 
@@ -455,7 +457,7 @@ static void imx_enet_do_tx(IMXFECState *s, uint32_t index)
             len = ENET_MAX_FRAME_SIZE - frame_size;
             s->regs[ENET_EIR] |= ENET_INT_BABT;
         }
-        dma_memory_read(&address_space_memory, bd.data, ptr, len,
+        dma_memory_read(&s->dma_as, bd.data, ptr, len,
                         MEMTXATTRS_UNSPECIFIED);
         ptr += len;
         frame_size += len;
@@ -489,7 +491,7 @@ static void imx_enet_do_tx(IMXFECState *s, uint32_t index)
         }
         bd.flags &= ~ENET_BD_R;
         /* Write back the modified descriptor.  */
-        imx_enet_write_bd(&bd, addr);
+        imx_enet_write_bd(s, &bd, addr);
         /* Advance to the next descriptor.  */
         if ((bd.flags & ENET_BD_W) != 0) {
             addr = s->regs[tdsr];
@@ -516,7 +518,7 @@ static void imx_eth_enable_rx(IMXFECState *s, bool flush)
 {
     IMXFECBufDesc bd;
 
-    imx_fec_read_bd(&bd, s->rx_descriptor);
+    imx_fec_read_bd(s, &bd, s->rx_descriptor);
 
     s->regs[ENET_RDAR] = (bd.flags & ENET_BD_E) ? ENET_RDAR_RDAR : 0;
 
@@ -979,7 +981,7 @@ static ssize_t imx_fec_receive(NetClientState *nc, const uint8_t *buf,
 
     addr = s->rx_descriptor;
     while (size > 0) {
-        imx_fec_read_bd(&bd, addr);
+        imx_fec_read_bd(s, &bd, addr);
         if ((bd.flags & ENET_BD_E) == 0) {
             /* No descriptors available.  Bail out.  */
             /*
@@ -1002,11 +1004,11 @@ static ssize_t imx_fec_receive(NetClientState *nc, const uint8_t *buf,
             buf_len += size - 4;
         }
         buf_addr = bd.data;
-        dma_memory_write(&address_space_memory, buf_addr, buf, buf_len,
+        dma_memory_write(&s->dma_as, buf_addr, buf, buf_len,
                          MEMTXATTRS_UNSPECIFIED);
         buf += buf_len;
         if (size < 4) {
-            dma_memory_write(&address_space_memory, buf_addr + buf_len,
+            dma_memory_write(&s->dma_as, buf_addr + buf_len,
                              crc_ptr, 4 - size, MEMTXATTRS_UNSPECIFIED);
             crc_ptr += 4 - size;
         }
@@ -1021,7 +1023,7 @@ static ssize_t imx_fec_receive(NetClientState *nc, const uint8_t *buf,
         } else {
             s->regs[ENET_EIR] |= ENET_INT_RXB;
         }
-        imx_fec_write_bd(&bd, addr);
+        imx_fec_write_bd(s, &bd, addr);
         /* Advance to the next descriptor.  */
         if ((bd.flags & ENET_BD_W) != 0) {
             addr = s->regs[ENET_RDSR];
@@ -1079,7 +1081,7 @@ static ssize_t imx_enet_receive(NetClientState *nc, const uint8_t *buf,
 
     addr = s->rx_descriptor;
     while (size > 0) {
-        imx_enet_read_bd(&bd, addr);
+        imx_enet_read_bd(s, &bd, addr);
         if ((bd.flags & ENET_BD_E) == 0) {
             /* No descriptors available.  Bail out.  */
             /*
@@ -1110,7 +1112,7 @@ static ssize_t imx_enet_receive(NetClientState *nc, const uint8_t *buf,
              */
             const uint8_t zeros[2] = { 0 };
 
-            dma_memory_write(&address_space_memory, buf_addr, zeros,
+            dma_memory_write(&s->dma_as, buf_addr, zeros,
                              sizeof(zeros), MEMTXATTRS_UNSPECIFIED);
 
             buf_addr += sizeof(zeros);
@@ -1120,11 +1122,11 @@ static ssize_t imx_enet_receive(NetClientState *nc, const uint8_t *buf,
             shift16 = false;
         }
 
-        dma_memory_write(&address_space_memory, buf_addr, buf, buf_len,
+        dma_memory_write(&s->dma_as, buf_addr, buf, buf_len,
                          MEMTXATTRS_UNSPECIFIED);
         buf += buf_len;
         if (size < 4) {
-            dma_memory_write(&address_space_memory, buf_addr + buf_len,
+            dma_memory_write(&s->dma_as, buf_addr + buf_len,
                              crc_ptr, 4 - size, MEMTXATTRS_UNSPECIFIED);
             crc_ptr += 4 - size;
         }
@@ -1145,7 +1147,7 @@ static ssize_t imx_enet_receive(NetClientState *nc, const uint8_t *buf,
                 s->regs[ENET_EIR] |= ENET_INT_RXB;
             }
         }
-        imx_enet_write_bd(&bd, addr);
+        imx_enet_write_bd(s, &bd, addr);
         /* Advance to the next descriptor.  */
         if ((bd.flags & ENET_BD_W) != 0) {
             addr = s->regs[ENET_RDSR];
@@ -1221,6 +1223,14 @@ static void imx_eth_realize(DeviceState *dev, Error **errp)
                           dev->id, &dev->mem_reentrancy_guard, s);
 
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
+    address_space_init(&s->dma_as, get_system_memory(), "imx-fec");
+}
+
+static void imx_eth_unrealize(DeviceState *dev)
+{
+    IMXFECState *s = IMX_FEC(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static const Property imx_eth_properties[] = {
@@ -1240,6 +1250,7 @@ static void imx_eth_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, imx_eth_reset);
     device_class_set_props(dc, imx_eth_properties);
     dc->realize = imx_eth_realize;
+    dc->unrealize = imx_eth_unrealize;
     dc->desc    = "i.MX FEC/ENET Ethernet Controller";
 }
 
