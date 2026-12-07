@@ -80,6 +80,8 @@ struct vhost_memory;
 struct vhost_dev {
     VirtIODevice *vdev;
     MemoryListener memory_listener;
+    /* address space tracked by memory_listener */
+    AddressSpace *memory_as;
     MemoryListener iommu_listener;
     struct vhost_memory *mem;
     int n_mem_sections;
