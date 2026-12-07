@@ -144,7 +144,7 @@ static void spapr_xive_end_pic_print_info(SpaprXive *xive, XiveEND *end,
                            spapr_xive_nvt_to_target(0, nvt),
                            priority, qindex, qentries, qaddr_base, qgen);
 
-    xive_end_queue_pic_print_info(end, 6, buf);
+    xive_end_queue_pic_print_info(&XIVE_ROUTER(xive)->as, end, 6, buf);
 }
 
 /*
