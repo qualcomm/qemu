@@ -2,7 +2,6 @@
 #include "qemu/cutils.h"
 #include "qapi/error.h"
 #include "system/hw_accel.h"
-#include "system/physmem.h"
 #include "system/runstate.h"
 #include "system/tcg.h"
 #include "qemu/log.h"
@@ -274,7 +273,8 @@ static target_ulong h_page_init(PowerPCCPU *cpu, SpaprMachineState *spapr,
     if (!is_ram_address(spapr, dst) || (dst & ~TARGET_PAGE_MASK) != 0) {
         return H_PARAMETER;
     }
-    pdst = physical_memory_map(dst, &len, true);
+    pdst = address_space_map(&spapr->as, dst, &len, true,
+                             MEMTXATTRS_UNSPECIFIED);
     if (!pdst || len != TARGET_PAGE_SIZE) {
         return H_PARAMETER;
     }
@@ -285,13 +285,14 @@ static target_ulong h_page_init(PowerPCCPU *cpu, SpaprMachineState *spapr,
             ret = H_PARAMETER;
             goto unmap_out;
         }
-        psrc = physical_memory_map(src, &len, false);
+        psrc = address_space_map(&spapr->as, src, &len, false,
+                                 MEMTXATTRS_UNSPECIFIED);
         if (!psrc || len != TARGET_PAGE_SIZE) {
             ret = H_PARAMETER;
             goto unmap_out;
         }
         memcpy(pdst, psrc, len);
-        physical_memory_unmap(psrc, len, 0, len);
+        address_space_unmap(&spapr->as, psrc, len, 0, len);
     } else if (flags & H_ZERO_PAGE) {
         memset(pdst, 0, len);          /* Just clear the destination page */
     }
@@ -310,7 +311,7 @@ static target_ulong h_page_init(PowerPCCPU *cpu, SpaprMachineState *spapr,
     }
 
 unmap_out:
-    physical_memory_unmap(pdst, TARGET_PAGE_SIZE, 1, len);
+    address_space_unmap(&spapr->as, pdst, TARGET_PAGE_SIZE, 1, len);
     return ret;
 }
 
@@ -1131,8 +1132,9 @@ static target_ulong h_signal_sys_reset(PowerPCCPU *cpu,
 }
 
 /* Returns either a logical PVR or zero if none was found */
-static uint32_t cas_check_pvr(PowerPCCPU *cpu, uint32_t max_compat,
-                              target_ulong *addr, bool *raw_mode_supported)
+static uint32_t cas_check_pvr(AddressSpace *as, PowerPCCPU *cpu,
+                              uint32_t max_compat, target_ulong *addr,
+                              bool *raw_mode_supported)
 {
     bool explicit_match = false; /* Matched the CPU's real PVR */
     uint32_t best_compat = 0;
@@ -1147,8 +1149,8 @@ static uint32_t cas_check_pvr(PowerPCCPU *cpu, uint32_t max_compat,
     for (i = 0; i < 512; ++i) {
         uint32_t pvr, pvr_mask;
 
-        pvr_mask = ldl_be_phys(&address_space_memory, *addr);
-        pvr = ldl_be_phys(&address_space_memory, *addr + 4);
+        pvr_mask = ldl_be_phys(as, *addr);
+        pvr = ldl_be_phys(as, *addr + 4);
         *addr += 8;
 
         if (~pvr_mask & pvr) {
@@ -1212,7 +1214,8 @@ target_ulong do_client_architecture_support(PowerPCCPU *cpu,
         }
     }
 
-    cas_pvr = cas_check_pvr(cpu, max_compat, &vec, &raw_mode_supported);
+    cas_pvr = cas_check_pvr(&spapr->as, cpu, max_compat, &vec,
+                            &raw_mode_supported);
     if (!cas_pvr && (!raw_mode_supported || max_compat)) {
         /*
          * We couldn't find a suitable compatibility mode, and either
@@ -1397,9 +1400,11 @@ static target_ulong h_client_architecture_support(PowerPCCPU *cpu,
         spapr->fdt_size = fdt_totalsize(spapr->fdt_blob);
         spapr->fdt_initial_size = spapr->fdt_size;
 
-        physical_memory_write(fdt_buf, &hdr, sizeof(hdr));
-        physical_memory_write(fdt_buf + sizeof(hdr), spapr->fdt_blob,
-                                  spapr->fdt_size);
+        address_space_write(&spapr->as, fdt_buf, MEMTXATTRS_UNSPECIFIED, &hdr,
+                            sizeof(hdr));
+        address_space_write(&spapr->as, fdt_buf + sizeof(hdr),
+                            MEMTXATTRS_UNSPECIFIED, spapr->fdt_blob,
+                            spapr->fdt_size);
         trace_spapr_cas_continue(spapr->fdt_size + sizeof(hdr));
     }
 
@@ -1502,7 +1507,8 @@ static target_ulong h_update_dt(PowerPCCPU *cpu, SpaprMachineState *spapr,
     unsigned cb;
     void *fdt;
 
-    physical_memory_read(dt, &hdr, sizeof(hdr));
+    address_space_read(&spapr->as, dt, MEMTXATTRS_UNSPECIFIED, &hdr,
+                       sizeof(hdr));
     cb = fdt32_to_cpu(hdr.totalsize);
 
     /* Check that the fdt did not grow out of proportion */
@@ -1513,7 +1519,7 @@ static target_ulong h_update_dt(PowerPCCPU *cpu, SpaprMachineState *spapr,
     }
 
     fdt = g_malloc0(cb);
-    physical_memory_read(dt, fdt, cb);
+    address_space_read(&spapr->as, dt, MEMTXATTRS_UNSPECIFIED, fdt, cb);
 
     /* Check the fdt consistency */
     if (fdt_check_full(fdt, cb)) {
