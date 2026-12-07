@@ -80,8 +80,10 @@ struct X86MachineState {
     char *oem_id;
     char *oem_table_id;
     /*
-     * Address space used by IOAPIC device. All IOAPIC interrupts
-     * will be translated to MSI messages in the address space.
+     * Address space used by IOAPIC device, when an IOMMU is present. All
+     * IOAPIC interrupts will be translated to MSI messages in the address
+     * space. Without an IOMMU, this is NULL, and the IOAPIC uses its own
+     * address space on top of system memory.
      */
     AddressSpace *ioapic_as;
 
