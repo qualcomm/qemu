@@ -406,7 +406,7 @@ def get_guest_phys_blocks():
     print("---------------- ---------------- ---------------- ------- "
           "-----")
 
-    current_map_p = gdb.parse_and_eval("address_space_memory.current_map")
+    current_map_p = gdb.parse_and_eval("system_memory_as.current_map")
     current_map = current_map_p.dereference()
 
     # Conversion to int is needed for python 3

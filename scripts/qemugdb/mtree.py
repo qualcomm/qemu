@@ -35,7 +35,7 @@ class MtreeCommand(gdb.Command):
         self.queue = []
     def invoke(self, arg, from_tty):
         self.seen = set()
-        self.queue_root('address_space_memory')
+        self.queue_root('system_memory_as')
         self.queue_root('address_space_io')
         self.process_queue()
     def queue_root(self, varname):
