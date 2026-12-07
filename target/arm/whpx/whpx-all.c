@@ -369,11 +369,11 @@ static int whpx_handle_mmio(CPUState *cpu, WHV_MEMORY_ACCESS_CONTEXT *ctx)
 
     if (iswrite) {
         val = whpx_get_gp_reg(cpu, srt);
-        address_space_write(&address_space_memory,
+        address_space_write(cpu->as,
                             ctx->Gpa,
                             MEMTXATTRS_UNSPECIFIED, &val, len);
     } else {
-        address_space_read(&address_space_memory,
+        address_space_read(cpu->as,
                            ctx->Gpa,
                            MEMTXATTRS_UNSPECIFIED, &val, len);
         if (sse) {
