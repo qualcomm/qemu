@@ -47,9 +47,9 @@ typedef struct {
     uint32_t phandle;
 } OfInstance;
 
-static int readstr(hwaddr pa, char *buf, int size)
+static int readstr(AddressSpace *as, hwaddr pa, char *buf, int size)
 {
-    if (VOF_MEM_READ(pa, buf, size) != MEMTX_OK) {
+    if (VOF_MEM_READ(as, pa, buf, size) != MEMTX_OK) {
         return -1;
     }
     if (strnlen(buf, size) == size) {
@@ -156,13 +156,14 @@ static int path_offset(const void *fdt, const char *path)
     return fdt_path_offset(fdt, p);
 }
 
-static uint32_t vof_finddevice(const void *fdt, uint32_t nodeaddr)
+static uint32_t vof_finddevice(AddressSpace *as,
+                               const void *fdt, uint32_t nodeaddr)
 {
     char fullnode[VOF_MAX_PATH];
     uint32_t ret = PROM_ERROR;
     int offset;
 
-    if (readstr(nodeaddr, fullnode, sizeof(fullnode))) {
+    if (readstr(as, nodeaddr, fullnode, sizeof(fullnode))) {
         return (uint32_t) ret;
     }
 
@@ -216,7 +217,8 @@ static const void *getprop(const void *fdt, int nodeoff, const char *propname,
     return prop;
 }
 
-static uint32_t vof_getprop(const void *fdt, uint32_t nodeph, uint32_t pname,
+static uint32_t vof_getprop(AddressSpace *as,
+                            const void *fdt, uint32_t nodeph, uint32_t pname,
                             uint32_t valaddr, uint32_t vallen)
 {
     char propname[OF_PROPNAME_LEN_MAX + 1];
@@ -230,7 +232,7 @@ static uint32_t vof_getprop(const void *fdt, uint32_t nodeph, uint32_t pname,
     if (nodeoff < 0) {
         return PROM_ERROR;
     }
-    if (readstr(pname, propname, sizeof(propname))) {
+    if (readstr(as, pname, propname, sizeof(propname))) {
         return PROM_ERROR;
     }
     prop = getprop(fdt, nodeoff, propname, &proplen, &write0);
@@ -238,11 +240,11 @@ static uint32_t vof_getprop(const void *fdt, uint32_t nodeph, uint32_t pname,
         const char zero = 0;
         int cb = MIN(proplen, vallen);
 
-        if (VOF_MEM_WRITE(valaddr, prop, cb) != MEMTX_OK ||
+        if (VOF_MEM_WRITE(as, valaddr, prop, cb) != MEMTX_OK ||
             /* if that was "name" with a unit address, overwrite '@' with '0' */
             (write0 &&
              cb == proplen &&
-             VOF_MEM_WRITE(valaddr + cb - 1, &zero, 1) != MEMTX_OK)) {
+             VOF_MEM_WRITE(as, valaddr + cb - 1, &zero, 1) != MEMTX_OK)) {
             ret = PROM_ERROR;
         } else {
             /*
@@ -264,7 +266,8 @@ static uint32_t vof_getprop(const void *fdt, uint32_t nodeph, uint32_t pname,
     return ret;
 }
 
-static uint32_t vof_getproplen(const void *fdt, uint32_t nodeph, uint32_t pname)
+static uint32_t vof_getproplen(AddressSpace *as,
+                               const void *fdt, uint32_t nodeph, uint32_t pname)
 {
     char propname[OF_PROPNAME_LEN_MAX + 1];
     uint32_t ret = 0;
@@ -275,7 +278,7 @@ static uint32_t vof_getproplen(const void *fdt, uint32_t nodeph, uint32_t pname)
     if (nodeoff < 0) {
         return PROM_ERROR;
     }
-    if (readstr(pname, propname, sizeof(propname))) {
+    if (readstr(as, pname, propname, sizeof(propname))) {
         return PROM_ERROR;
     }
     prop = getprop(fdt, nodeoff, propname, &proplen, NULL);
@@ -293,6 +296,7 @@ static uint32_t vof_setprop(MachineState *ms, void *fdt, Vof *vof,
                             uint32_t nodeph, uint32_t pname,
                             uint32_t valaddr, uint32_t vallen)
 {
+    AddressSpace *as = vof->as;
     char propname[OF_PROPNAME_LEN_MAX + 1] = "";
     uint32_t ret = PROM_ERROR;
     int offset, rc;
@@ -305,7 +309,7 @@ static uint32_t vof_setprop(MachineState *ms, void *fdt, Vof *vof,
     if (vallen > VOF_MAX_SETPROPLEN) {
         goto trace_exit;
     }
-    if (readstr(pname, propname, sizeof(propname))) {
+    if (readstr(as, pname, propname, sizeof(propname))) {
         goto trace_exit;
     }
     offset = fdt_node_offset_by_phandle(fdt, nodeph);
@@ -318,7 +322,7 @@ static uint32_t vof_setprop(MachineState *ms, void *fdt, Vof *vof,
     }
 
     val = g_malloc0(vallen);
-    if (VOF_MEM_READ(valaddr, val, vallen) != MEMTX_OK) {
+    if (VOF_MEM_READ(as, valaddr, val, vallen) != MEMTX_OK) {
         goto trace_exit;
     }
 
@@ -347,7 +351,8 @@ trace_exit:
     return ret;
 }
 
-static uint32_t vof_nextprop(const void *fdt, uint32_t phandle,
+static uint32_t vof_nextprop(AddressSpace *as,
+                             const void *fdt, uint32_t phandle,
                              uint32_t prevaddr, uint32_t nameaddr)
 {
     int offset, nodeoff = fdt_node_offset_by_phandle(fdt, phandle);
@@ -355,7 +360,7 @@ static uint32_t vof_nextprop(const void *fdt, uint32_t phandle,
     const char *tmp = NULL;
     bool match = false;
 
-    if (readstr(prevaddr, prev, sizeof(prev))) {
+    if (readstr(as, prevaddr, prev, sizeof(prev))) {
         return PROM_ERROR;
     }
     /*
@@ -391,7 +396,7 @@ static uint32_t vof_nextprop(const void *fdt, uint32_t phandle,
         }
     }
     if (tmp) {
-        if (VOF_MEM_WRITE(nameaddr, tmp, strlen(tmp) + 1) != MEMTX_OK) {
+        if (VOF_MEM_WRITE(as, nameaddr, tmp, strlen(tmp) + 1) != MEMTX_OK) {
             return PROM_ERROR;
         }
         return 1;
@@ -487,10 +492,11 @@ uint32_t vof_client_open_store(void *fdt, Vof *vof, const char *nodename,
 
 static uint32_t vof_open(void *fdt, Vof *vof, uint32_t pathaddr)
 {
+    AddressSpace *as = vof->as;
     char path[VOF_MAX_PATH];
     int offset;
 
-    if (readstr(pathaddr, path, sizeof(path))) {
+    if (readstr(as, pathaddr, path, sizeof(path))) {
         return PROM_ERROR;
     }
 
@@ -524,7 +530,8 @@ static uint32_t vof_instance_to_package(Vof *vof, uint32_t ihandle)
     return ret;
 }
 
-static uint32_t vof_package_to_path(const void *fdt, uint32_t phandle,
+static uint32_t vof_package_to_path(AddressSpace *as,
+                                    const void *fdt, uint32_t phandle,
                                     uint32_t buf, uint32_t len)
 {
     int rc;
@@ -532,7 +539,7 @@ static uint32_t vof_package_to_path(const void *fdt, uint32_t phandle,
 
     rc = phandle_to_path(fdt, phandle, tmp, sizeof(tmp));
     if (rc > 0) {
-        if (VOF_MEM_WRITE(buf, tmp, rc) != MEMTX_OK) {
+        if (VOF_MEM_WRITE(as, buf, tmp, rc) != MEMTX_OK) {
             rc = -1;
         }
     }
@@ -545,6 +552,7 @@ static uint32_t vof_package_to_path(const void *fdt, uint32_t phandle,
 static uint32_t vof_instance_to_path(void *fdt, Vof *vof, uint32_t ihandle,
                                      uint32_t buf, uint32_t len)
 {
+    AddressSpace *as = vof->as;
     int rc = -1;
     uint32_t phandle = vof_instance_to_package(vof, ihandle);
     char tmp[VOF_MAX_PATH] = "";
@@ -552,7 +560,7 @@ static uint32_t vof_instance_to_path(void *fdt, Vof *vof, uint32_t ihandle,
     if (phandle != -1) {
         rc = phandle_to_path(fdt, phandle, tmp, sizeof(tmp));
         if (rc > 0) {
-            if (VOF_MEM_WRITE(buf, tmp, rc) != MEMTX_OK) {
+            if (VOF_MEM_WRITE(as, buf, tmp, rc) != MEMTX_OK) {
                 rc = -1;
             }
         }
@@ -565,6 +573,7 @@ static uint32_t vof_instance_to_path(void *fdt, Vof *vof, uint32_t ihandle,
 static uint32_t vof_write(Vof *vof, uint32_t ihandle, uint32_t buf,
                           uint32_t len)
 {
+    AddressSpace *as = vof->as;
     char tmp[VOF_VTY_BUF_SIZE];
     unsigned cb;
     OfInstance *inst = (OfInstance *)
@@ -577,7 +586,7 @@ static uint32_t vof_write(Vof *vof, uint32_t ihandle, uint32_t buf,
 
     for ( ; len > 0; len -= cb) {
         cb = MIN(len, sizeof(tmp) - 1);
-        if (VOF_MEM_READ(buf, tmp, cb) != MEMTX_OK) {
+        if (VOF_MEM_READ(as, buf, tmp, cb) != MEMTX_OK) {
             return PROM_ERROR;
         }
 
@@ -782,6 +791,7 @@ static uint32_t vof_call_method(MachineState *ms, Vof *vof, uint32_t methodaddr,
                                 uint32_t param2, uint32_t param3,
                                 uint32_t param4, uint32_t *ret2)
 {
+    AddressSpace *as = vof->as;
     uint32_t ret = PROM_ERROR;
     char method[VOF_MAX_METHODLEN] = "";
     OfInstance *inst;
@@ -796,7 +806,7 @@ static uint32_t vof_call_method(MachineState *ms, Vof *vof, uint32_t methodaddr,
         goto trace_exit;
     }
 
-    if (readstr(methodaddr, method, sizeof(method))) {
+    if (readstr(as, methodaddr, method, sizeof(method))) {
         goto trace_exit;
     }
 
@@ -830,14 +840,15 @@ trace_exit:
     return ret;
 }
 
-static uint32_t vof_call_interpret(uint32_t cmdaddr, uint32_t param1,
+static uint32_t vof_call_interpret(AddressSpace *as,
+                                   uint32_t cmdaddr, uint32_t param1,
                                    uint32_t param2, uint32_t *ret2)
 {
     uint32_t ret = PROM_ERROR;
     char cmd[VOF_MAX_FORTHCODE] = "";
 
     /* No interpret implemented so just call a trace */
-    readstr(cmdaddr, cmd, sizeof(cmd));
+    readstr(as, cmdaddr, cmd, sizeof(cmd));
     trace_vof_interpret(cmd, param1, param2, ret, *ret2);
 
     return ret;
@@ -867,6 +878,7 @@ static uint32_t vof_client_handle(MachineState *ms, void *fdt, Vof *vof,
                                   uint32_t *args, unsigned nargs,
                                   uint32_t *rets, unsigned nrets)
 {
+    AddressSpace *as = vof->as;
     uint32_t ret = 0;
 
     /* @nrets includes the value which this function returns */
@@ -874,15 +886,15 @@ static uint32_t vof_client_handle(MachineState *ms, void *fdt, Vof *vof,
     cmpservice(service, nargs, nrets, (s), (a), (r))
 
     if (cmpserv("finddevice", 1, 1)) {
-        ret = vof_finddevice(fdt, args[0]);
+        ret = vof_finddevice(as, fdt, args[0]);
     } else if (cmpserv("getprop", 4, 1)) {
-        ret = vof_getprop(fdt, args[0], args[1], args[2], args[3]);
+        ret = vof_getprop(as, fdt, args[0], args[1], args[2], args[3]);
     } else if (cmpserv("getproplen", 2, 1)) {
-        ret = vof_getproplen(fdt, args[0], args[1]);
+        ret = vof_getproplen(as, fdt, args[0], args[1]);
     } else if (cmpserv("setprop", 4, 1)) {
         ret = vof_setprop(ms, fdt, vof, args[0], args[1], args[2], args[3]);
     } else if (cmpserv("nextprop", 3, 1)) {
-        ret = vof_nextprop(fdt, args[0], args[1], args[2]);
+        ret = vof_nextprop(as, fdt, args[0], args[1], args[2]);
     } else if (cmpserv("peer", 1, 1)) {
         ret = vof_peer(fdt, args[0]);
     } else if (cmpserv("child", 1, 1)) {
@@ -896,7 +908,7 @@ static uint32_t vof_client_handle(MachineState *ms, void *fdt, Vof *vof,
     } else if (cmpserv("instance-to-package", 1, 1)) {
         ret = vof_instance_to_package(vof, args[0]);
     } else if (cmpserv("package-to-path", 3, 1)) {
-        ret = vof_package_to_path(fdt, args[0], args[1], args[2]);
+        ret = vof_package_to_path(as, fdt, args[0], args[1], args[2]);
     } else if (cmpserv("instance-to-path", 3, 1)) {
         ret = vof_instance_to_path(fdt, vof, args[0], args[1], args[2]);
     } else if (cmpserv("write", 3, 1)) {
@@ -922,7 +934,7 @@ static uint32_t vof_client_handle(MachineState *ms, void *fdt, Vof *vof,
         ret = vof_call_method(ms, vof, args[0], args[1], args[2], args[3],
                               args[4], args[5], rets);
     } else if (cmpserv("interpret", 0, 0)) {
-        ret = vof_call_interpret(args[0], args[1], args[2], rets);
+        ret = vof_call_interpret(as, args[0], args[1], args[2], rets);
     } else if (cmpserv("milliseconds", 0, 1)) {
         ret = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
     } else if (cmpserv("quiesce", 0, 0)) {
@@ -951,13 +963,14 @@ struct prom_args {
 int vof_client_call(MachineState *ms, Vof *vof, void *fdt,
                     target_ulong args_real)
 {
+    AddressSpace *as = vof->as;
     struct prom_args args_be;
     uint32_t args[ARRAY_SIZE(args_be.args)];
     uint32_t rets[ARRAY_SIZE(args_be.args)] = { 0 }, ret;
     char service[64];
     unsigned nargs, nret, i;
 
-    if (VOF_MEM_READ(args_real, &args_be, sizeof(args_be)) != MEMTX_OK) {
+    if (VOF_MEM_READ(as, args_real, &args_be, sizeof(args_be)) != MEMTX_OK) {
         return -EINVAL;
     }
     nargs = be32_to_cpu(args_be.nargs);
@@ -965,8 +978,8 @@ int vof_client_call(MachineState *ms, Vof *vof, void *fdt,
         return -EINVAL;
     }
 
-    if (VOF_MEM_READ(be32_to_cpu(args_be.service), service, sizeof(service)) !=
-        MEMTX_OK) {
+    if (VOF_MEM_READ(as, be32_to_cpu(args_be.service), service,
+                     sizeof(service)) != MEMTX_OK) {
         return -EINVAL;
     }
     if (strnlen(service, sizeof(service)) == sizeof(service)) {
@@ -993,7 +1006,7 @@ int vof_client_call(MachineState *ms, Vof *vof, void *fdt,
         args_be.args[nargs + i] = cpu_to_be32(rets[i - 1]);
     }
 
-    if (VOF_MEM_WRITE(args_real + offsetof(struct prom_args, args[nargs]),
+    if (VOF_MEM_WRITE(as, args_real + offsetof(struct prom_args, args[nargs]),
                       args_be.args + nargs, sizeof(args_be.args[0]) * nret) !=
         MEMTX_OK) {
         return -EINVAL;

@@ -3375,6 +3375,7 @@ static void spapr_set_vof(Object *obj, bool value, Error **errp)
         return;
     }
     spapr->vof = g_malloc0(sizeof(*spapr->vof));
+    spapr->vof->as = &spapr->as;
 }
 
 static char *spapr_get_ic_mode(Object *obj, Error **errp)
