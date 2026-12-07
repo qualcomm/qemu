@@ -97,7 +97,7 @@ static void goldfish_tty_cmd(GoldfishTTYState *s, uint32_t cmd)
         while (len) {
             to_copy = MIN(GOLFISH_TTY_BUFFER_SIZE, len);
 
-            dma_memory_read_relaxed(&address_space_memory, ptr,
+            dma_memory_read_relaxed(&s->dma_as, ptr,
                                     data_out, to_copy);
             qemu_chr_fe_write_all(&s->chr, data_out, to_copy);
 
@@ -111,7 +111,7 @@ static void goldfish_tty_cmd(GoldfishTTYState *s, uint32_t cmd)
         while (len && !fifo8_is_empty(&s->rx_fifo)) {
             const uint8_t *buf = fifo8_pop_bufptr(&s->rx_fifo, len, &to_copy);
 
-            dma_memory_write_relaxed(&address_space_memory, ptr, buf, to_copy);
+            dma_memory_write_relaxed(&s->dma_as, ptr, buf, to_copy);
 
             len -= to_copy;
             ptr += to_copy;
@@ -217,6 +217,8 @@ static void goldfish_tty_realize(DeviceState *dev, Error **errp)
                                  goldfish_tty_receive, NULL, NULL,
                                  s, NULL, true);
     }
+
+    address_space_init(&s->dma_as, get_system_memory(), "goldfish-tty");
 }
 
 static void goldfish_tty_unrealize(DeviceState *dev)
@@ -226,6 +228,7 @@ static void goldfish_tty_unrealize(DeviceState *dev)
     trace_goldfish_tty_unrealize(s);
 
     fifo8_destroy(&s->rx_fifo);
+    address_space_destroy(&s->dma_as);
 }
 
 static const VMStateDescription vmstate_goldfish_tty = {
