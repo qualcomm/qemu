@@ -29,6 +29,7 @@ struct VMAppleBdifState {
     BlockBackend *aux;
     BlockBackend *root;
     MemoryRegion mmio;
+    AddressSpace dma_as;
 };
 
 #define VMAPPLE_BDIF_SIZE   0x00200000
@@ -134,8 +135,8 @@ static void le2cpu_req(VblkReq *req)
     le2cpu_reqcmd(&req->retval);
 }
 
-static void vblk_cmd(uint64_t devid, BlockBackend *blk, uint64_t gp_addr,
-                     uint64_t static_off)
+static void vblk_cmd(AddressSpace *as, uint64_t devid, BlockBackend *blk,
+                     uint64_t gp_addr, uint64_t static_off)
 {
     VblkReq req;
     VblkSector sector;
@@ -145,7 +146,7 @@ static void vblk_cmd(uint64_t devid, BlockBackend *blk, uint64_t gp_addr,
     int r;
     MemTxResult dma_result;
 
-    dma_result = dma_memory_read(&address_space_memory, gp_addr,
+    dma_result = dma_memory_read(as, gp_addr,
                                  &req, sizeof(req), MEMTXATTRS_UNSPECIFIED);
     if (dma_result != MEMTX_OK) {
         goto out;
@@ -158,7 +159,7 @@ static void vblk_cmd(uint64_t devid, BlockBackend *blk, uint64_t gp_addr,
     }
 
     /* Read the vblk command */
-    dma_result = dma_memory_read(&address_space_memory, req.sector.addr,
+    dma_result = dma_memory_read(as, req.sector.addr,
                                  &sector, sizeof(sector),
                                  MEMTXATTRS_UNSPECIFIED);
     if (dma_result != MEMTX_OK) {
@@ -182,7 +183,7 @@ static void vblk_cmd(uint64_t devid, BlockBackend *blk, uint64_t gp_addr,
         if (r < 0) {
             goto out;
         }
-        dma_result = dma_memory_write(&address_space_memory, req.data.addr, buf,
+        dma_result = dma_memory_write(as, req.data.addr, buf,
                                       req.data.len, MEMTXATTRS_UNSPECIFIED);
         if (dma_result == MEMTX_OK) {
             ret = VBLK_RET_SUCCESS;
@@ -196,7 +197,7 @@ static void vblk_cmd(uint64_t devid, BlockBackend *blk, uint64_t gp_addr,
     }
 
 out:
-    dma_memory_write(&address_space_memory, req.retval.addr, &ret, 1,
+    dma_memory_write(as, req.retval.addr, &ret, 1,
                      MEMTXATTRS_UNSPECIFIED);
 }
 
@@ -212,10 +213,10 @@ static void bdif_write(void *opaque, hwaddr offset,
     case REG_CMD:
         switch (devid) {
         case DEVID_ROOT:
-            vblk_cmd(devid, s->root, value, 0x0);
+            vblk_cmd(&s->dma_as, devid, s->root, value, 0x0);
             break;
         case DEVID_AUX:
-            vblk_cmd(devid, s->aux, value, 0x0);
+            vblk_cmd(&s->dma_as, devid, s->aux, value, 0x0);
             break;
         }
         break;
@@ -245,6 +246,20 @@ static void bdif_init(Object *obj)
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->mmio);
 }
 
+static void bdif_realize(DeviceState *dev, Error **errp)
+{
+    VMAppleBdifState *s = VMAPPLE_BDIF(dev);
+
+    address_space_init(&s->dma_as, get_system_memory(), "vmapple-bdif");
+}
+
+static void bdif_unrealize(DeviceState *dev)
+{
+    VMAppleBdifState *s = VMAPPLE_BDIF(dev);
+
+    address_space_destroy(&s->dma_as);
+}
+
 static const Property bdif_properties[] = {
     DEFINE_PROP_DRIVE("aux", VMAppleBdifState, aux),
     DEFINE_PROP_DRIVE("root", VMAppleBdifState, root),
@@ -254,6 +269,8 @@ static void bdif_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    dc->realize = bdif_realize;
+    dc->unrealize = bdif_unrealize;
     dc->desc = "VMApple Backdoor Interface";
     device_class_set_props(dc, bdif_properties);
 }
