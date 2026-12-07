@@ -159,6 +159,7 @@ typedef struct NPCMGMACState {
     SysBusDevice parent;
 
     MemoryRegion iomem;
+    AddressSpace dma_as;
     qemu_irq irq;
 
     NICState *nic;
