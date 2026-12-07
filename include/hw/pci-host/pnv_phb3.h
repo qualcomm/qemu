@@ -134,6 +134,8 @@ struct PnvPHB3 {
 
     uint64_t regs[PNV_PHB3_NUM_REGS];
     MemoryRegion mr_regs;
+    /* untranslated view of system memory, for tables and DMA */
+    AddressSpace sysmem_as;
 
     MemoryRegion mr_m32;
     MemoryRegion mr_m64[PNV_PHB3_NUM_M64];
