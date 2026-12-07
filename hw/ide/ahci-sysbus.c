@@ -59,7 +59,15 @@ static void sysbus_ahci_realize(DeviceState *dev, Error **errp)
 {
     SysbusAHCIState *s = SYSBUS_AHCI(dev);
 
-    ahci_realize(&s->ahci, dev, &address_space_memory);
+    address_space_init(&s->dma_as, get_system_memory(), "sysbus-ahci");
+    ahci_realize(&s->ahci, dev, &s->dma_as);
+}
+
+static void sysbus_ahci_unrealize(DeviceState *dev)
+{
+    SysbusAHCIState *s = SYSBUS_AHCI(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static const Property sysbus_ahci_properties[] = {
@@ -71,6 +79,7 @@ static void sysbus_ahci_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = sysbus_ahci_realize;
+    dc->unrealize = sysbus_ahci_unrealize;
     dc->vmsd = &vmstate_sysbus_ahci;
     device_class_set_props(dc, sysbus_ahci_properties);
     device_class_set_legacy_reset(dc, sysbus_ahci_reset);
