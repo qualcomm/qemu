@@ -54,6 +54,8 @@ struct VirtIOIOMMU {
     VirtIODevice parent_obj;
     VirtQueue *req_vq;
     VirtQueue *event_vq;
+    /* untranslated view of system memory, target of translations */
+    AddressSpace sysmem_as;
     struct virtio_iommu_config config;
     uint64_t features;
     GHashTable *as_by_busptr;

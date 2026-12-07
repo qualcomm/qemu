@@ -236,6 +236,14 @@ static void virtio_iommu_notify_map_unmap(IOMMUMemoryRegion *mr,
     }
 }
 
+static AddressSpace *virtio_iommu_sysmem_as(IOMMUMemoryRegion *mr)
+{
+    IOMMUDevice *sdev = container_of(mr, IOMMUDevice, iommu_mr);
+    VirtIOIOMMU *s = sdev->viommu;
+
+    return &s->sysmem_as;
+}
+
 static void virtio_iommu_notify_map(IOMMUMemoryRegion *mr, hwaddr virt_start,
                                     hwaddr virt_end, hwaddr paddr,
                                     uint32_t flags)
@@ -253,7 +261,7 @@ static void virtio_iommu_notify_map(IOMMUMemoryRegion *mr, hwaddr virt_start,
                                   paddr, perm);
 
     event.type = IOMMU_NOTIFIER_MAP;
-    event.entry.target_as = &address_space_memory;
+    event.entry.target_as = virtio_iommu_sysmem_as(mr);
     event.entry.perm = perm;
     event.entry.translated_addr = paddr;
 
@@ -272,7 +280,7 @@ static void virtio_iommu_notify_unmap(IOMMUMemoryRegion *mr, hwaddr virt_start,
     trace_virtio_iommu_notify_unmap(mr->parent_obj.name, virt_start, virt_end);
 
     event.type = IOMMU_NOTIFIER_UNMAP;
-    event.entry.target_as = &address_space_memory;
+    event.entry.target_as = virtio_iommu_sysmem_as(mr);
     event.entry.perm = IOMMU_NONE;
     event.entry.translated_addr = 0;
 
@@ -1189,7 +1197,7 @@ static IOMMUTLBEntry virtio_iommu_translate(IOMMUMemoryRegion *mr, hwaddr addr,
     granule = ctz64(s->config.page_size_mask);
 
     IOMMUTLBEntry entry = {
-        .target_as = &address_space_memory,
+        .target_as = &s->sysmem_as,
         .iova = addr,
         .translated_addr = addr,
         .addr_mask = BIT_ULL(granule) - 1,
@@ -1514,6 +1522,7 @@ static void virtio_iommu_device_realize(DeviceState *dev, Error **errp)
     qemu_add_machine_init_done_notifier(&s->machine_done);
 
     qemu_register_reset(virtio_iommu_system_reset, s);
+    address_space_init(&s->sysmem_as, get_system_memory(), "virtio-iommu");
 }
 
 static void virtio_iommu_device_unrealize(DeviceState *dev)
@@ -1538,6 +1547,7 @@ static void virtio_iommu_device_unrealize(DeviceState *dev)
     virtio_delete_queue(s->req_vq);
     virtio_delete_queue(s->event_vq);
     virtio_cleanup(vdev);
+    address_space_destroy(&s->sysmem_as);
 }
 
 static void virtio_iommu_device_reset_exit(Object *obj, ResetType type)
