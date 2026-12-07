@@ -33,8 +33,8 @@ ssize_t load_image_size(const char *filename, void *addr, size_t size);
  * @filename: Path to the image file
  * @addr: Address to load the image to
  * @max_sz: The maximum size of the image to load
- * @as: The AddressSpace to load the ELF to. The value of address_space_memory
- *      is used if nothing is supplied here.
+ * @as: The AddressSpace to load the ELF to. An address space on top of
+ *      system memory is used if nothing is supplied here.
  *
  * Load a fixed image into memory.
  *
@@ -47,8 +47,8 @@ ssize_t load_image_targphys_as(const char *filename,
 /**load_targphys_hex_as:
  * @filename: Path to the .hex file
  * @entry: Store the entry point given by the .hex file
- * @as: The AddressSpace to load the .hex file to. The value of
- *      address_space_memory is used if nothing is supplied here.
+ * @as: The AddressSpace to load the .hex file to. An address space on top
+ *      of system memory is used if nothing is supplied here.
  *
  * Load a fixed .hex file into memory.
  *
@@ -128,8 +128,8 @@ const char *load_elf_strerror(ssize_t error);
  * @data_swab: Set to order of byte swapping for data. 0 for no swap, 1
  *             for swapping bytes within halfwords, 2 for bytes within
  *             words and 3 for within doublewords.
- * @as: The AddressSpace to load the ELF to. The value of address_space_memory
- *      is used if nothing is supplied here.
+ * @as: The AddressSpace to load the ELF to. An address space on top of
+ *      system memory is used if nothing is supplied here.
  * @load_rom : Load ELF binary as ROM
  * @sym_cb: Callback function for symbol table entries
  *
@@ -207,8 +207,8 @@ ssize_t load_aout(const char *filename, hwaddr addr, int max_sz,
  * @is_linux: Is set to true if the image loaded is Linux. Ignored if NULL.
  * @translate_fn: optional function to translate load addresses
  * @translate_opaque: opaque data passed to @translate_fn
- * @as: The AddressSpace to load the ELF to. The value of address_space_memory
- *      is used if nothing is supplied here.
+ * @as: The AddressSpace to load the ELF to. An address space on top of
+ *      system memory is used if nothing is supplied here.
  *
  * Loads a u-boot image into memory.
  *
@@ -233,8 +233,8 @@ ssize_t load_uimage(const char *filename, hwaddr *ep,
  * @filename: Path to the ramdisk image
  * @addr: Memory address to load the ramdisk to
  * @max_sz: Maximum allowed ramdisk size (for non-u-boot ramdisks)
- * @as: The AddressSpace to load the ELF to. The value of address_space_memory
- *      is used if nothing is supplied here.
+ * @as: The AddressSpace to load the ELF to. An address space on top of
+ *      system memory is used if nothing is supplied here.
  *
  * Load a ramdisk image with U-Boot header to the specified memory
  * address.
