@@ -115,10 +115,9 @@ uint32_t openrisc_load_fdt(MachineState *ms, void *fdt,
     /* Save FDT for dumpdtb monitor command */
     ms->fdt = fdt;
 
-    rom_add_blob_fixed_as("fdt", fdt, fdtsize, fdt_addr,
-                          &address_space_memory);
+    rom_add_blob_fixed("fdt", fdt, fdtsize, fdt_addr);
     qemu_register_reset_nosnapshotload(qemu_fdt_randomize_seeds,
-                        rom_ptr_for_as(&address_space_memory, fdt_addr, fdtsize));
+                                       rom_ptr(fdt_addr, fdtsize));
 
     return fdt_addr;
 }
