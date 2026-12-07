@@ -226,7 +226,8 @@ static int hvf_accel_init(AccelState *as, MachineState *ms)
     QTAILQ_INIT(&s->hvf_sw_breakpoints);
 
     hvf_state = s;
-    memory_listener_register(&hvf_memory_listener, &address_space_memory);
+    address_space_init(&s->memory_as, get_system_memory(), "hvf-memory");
+    memory_listener_register(&hvf_memory_listener, &s->memory_as);
 
     return hvf_arch_init();
 }
