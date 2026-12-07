@@ -3139,6 +3139,11 @@ static void address_space_detach(AddressSpace *as)
     as->root = root;
 }
 
+bool address_space_is_system_memory(const AddressSpace *as)
+{
+    return as->root == get_system_memory();
+}
+
 void address_space_destroy(AddressSpace *as)
 {
     address_space_detach(as);
