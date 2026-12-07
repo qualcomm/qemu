@@ -207,9 +207,10 @@ static void gmac_update_irq(NPCMGMACState *gmac)
     qemu_set_irq(gmac->irq, level);
 }
 
-static int gmac_read_rx_desc(dma_addr_t addr, struct NPCMGMACRxDesc *desc)
+static int gmac_read_rx_desc(NPCMGMACState *gmac,
+                             dma_addr_t addr, struct NPCMGMACRxDesc *desc)
 {
-    if (dma_memory_read(&address_space_memory, addr, desc,
+    if (dma_memory_read(&gmac->dma_as, addr, desc,
                         sizeof(*desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to read descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -222,14 +223,15 @@ static int gmac_read_rx_desc(dma_addr_t addr, struct NPCMGMACRxDesc *desc)
     return 0;
 }
 
-static int gmac_write_rx_desc(dma_addr_t addr, struct NPCMGMACRxDesc *desc)
+static int gmac_write_rx_desc(NPCMGMACState *gmac,
+                              dma_addr_t addr, struct NPCMGMACRxDesc *desc)
 {
     struct NPCMGMACRxDesc le_desc;
     le_desc.rdes0 = cpu_to_le32(desc->rdes0);
     le_desc.rdes1 = cpu_to_le32(desc->rdes1);
     le_desc.rdes2 = cpu_to_le32(desc->rdes2);
     le_desc.rdes3 = cpu_to_le32(desc->rdes3);
-    if (dma_memory_write(&address_space_memory, addr, &le_desc,
+    if (dma_memory_write(&gmac->dma_as, addr, &le_desc,
                         sizeof(le_desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to write descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -238,9 +240,10 @@ static int gmac_write_rx_desc(dma_addr_t addr, struct NPCMGMACRxDesc *desc)
     return 0;
 }
 
-static int gmac_read_tx_desc(dma_addr_t addr, struct NPCMGMACTxDesc *desc)
+static int gmac_read_tx_desc(NPCMGMACState *gmac,
+                             dma_addr_t addr, struct NPCMGMACTxDesc *desc)
 {
-    if (dma_memory_read(&address_space_memory, addr, desc,
+    if (dma_memory_read(&gmac->dma_as, addr, desc,
                         sizeof(*desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to read descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -253,14 +256,15 @@ static int gmac_read_tx_desc(dma_addr_t addr, struct NPCMGMACTxDesc *desc)
     return 0;
 }
 
-static int gmac_write_tx_desc(dma_addr_t addr, struct NPCMGMACTxDesc *desc)
+static int gmac_write_tx_desc(NPCMGMACState *gmac,
+                              dma_addr_t addr, struct NPCMGMACTxDesc *desc)
 {
     struct NPCMGMACTxDesc le_desc;
     le_desc.tdes0 = cpu_to_le32(desc->tdes0);
     le_desc.tdes1 = cpu_to_le32(desc->tdes1);
     le_desc.tdes2 = cpu_to_le32(desc->tdes2);
     le_desc.tdes3 = cpu_to_le32(desc->tdes3);
-    if (dma_memory_write(&address_space_memory, addr, &le_desc,
+    if (dma_memory_write(&gmac->dma_as, addr, &le_desc,
                         sizeof(le_desc), MEMTXATTRS_UNSPECIFIED)) {
         qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to write descriptor @ 0x%"
                       HWADDR_PRIx "\n", __func__, addr);
@@ -269,7 +273,8 @@ static int gmac_write_tx_desc(dma_addr_t addr, struct NPCMGMACTxDesc *desc)
     return 0;
 }
 
-static int gmac_rx_transfer_frame_to_buffer(uint32_t rx_buf_len,
+static int gmac_rx_transfer_frame_to_buffer(NPCMGMACState *gmac,
+                                            uint32_t rx_buf_len,
                                             uint32_t *left_frame,
                                             uint32_t rx_buf_addr,
                                             bool *eof_transferred,
@@ -290,7 +295,7 @@ static int gmac_rx_transfer_frame_to_buffer(uint32_t rx_buf_len,
     }
 
     /* write frame part to memory */
-    if (dma_memory_write(&address_space_memory, (uint64_t) rx_buf_addr,
+    if (dma_memory_write(&gmac->dma_as, (uint64_t) rx_buf_addr,
                          *frame_ptr, to_transfer, MEMTXATTRS_UNSPECIFIED)) {
         return -1;
     }
@@ -339,7 +344,7 @@ static ssize_t gmac_receive(NetClientState *nc, const uint8_t *buf, size_t len)
     gmac_dma_set_state(gmac, NPCM_DMA_STATUS_RX_PROCESS_STATE_SHIFT,
         NPCM_DMA_STATUS_RX_RUNNING_FETCHING_STATE);
     trace_npcm_gmac_packet_desc_read(DEVICE(gmac)->canonical_path, desc_addr);
-    if (gmac_read_rx_desc(desc_addr, &rx_desc)) {
+    if (gmac_read_rx_desc(gmac, desc_addr, &rx_desc)) {
         qemu_log_mask(LOG_GUEST_ERROR, "RX Descriptor @ 0x%x cant be read\n",
                       desc_addr);
         gmac_dma_set_state(gmac, NPCM_DMA_STATUS_RX_PROCESS_STATE_SHIFT,
@@ -387,9 +392,9 @@ static ssize_t gmac_receive(NetClientState *nc, const uint8_t *buf, size_t len)
         rx_buf_len = RX_DESC_RDES1_BFFR1_SZ_MASK(rx_desc.rdes1);
         rx_buf_addr = rx_desc.rdes2;
         gmac->regs[R_NPCM_DMA_CUR_RX_BUF_ADDR] = rx_buf_addr;
-        gmac_rx_transfer_frame_to_buffer(rx_buf_len, &left_frame, rx_buf_addr,
-                                         &eof_transferred, &frame_ptr,
-                                         &transferred);
+        gmac_rx_transfer_frame_to_buffer(gmac, rx_buf_len, &left_frame,
+                                         rx_buf_addr, &eof_transferred,
+                                         &frame_ptr, &transferred);
 
         trace_npcm_gmac_packet_receiving_buffer(DEVICE(gmac)->canonical_path,
                                                 rx_buf_len, rx_buf_addr);
@@ -400,7 +405,7 @@ static ssize_t gmac_receive(NetClientState *nc, const uint8_t *buf, size_t len)
             rx_buf_len = RX_DESC_RDES1_BFFR2_SZ_MASK(rx_desc.rdes1);
             rx_buf_addr = rx_desc.rdes3;
             gmac->regs[R_NPCM_DMA_CUR_RX_BUF_ADDR] = rx_buf_addr;
-            gmac_rx_transfer_frame_to_buffer(rx_buf_len, &left_frame,
+            gmac_rx_transfer_frame_to_buffer(gmac, rx_buf_len, &left_frame,
                                              rx_buf_addr, &eof_transferred,
                                              &frame_ptr, &transferred);
             trace_npcm_gmac_packet_receiving_buffer( \
@@ -419,7 +424,7 @@ static ssize_t gmac_receive(NetClientState *nc, const uint8_t *buf, size_t len)
                                         rx_desc.rdes2, rx_desc.rdes3);
 
         /* step 5 */
-        gmac_write_rx_desc(desc_addr, &rx_desc);
+        gmac_write_rx_desc(gmac, desc_addr, &rx_desc);
         trace_npcm_gmac_debug_desc_data(DEVICE(gmac)->canonical_path,
                                         &rx_desc, rx_desc.rdes0,
                                         rx_desc.rdes1, rx_desc.rdes2,
@@ -436,7 +441,7 @@ static ssize_t gmac_receive(NetClientState *nc, const uint8_t *buf, size_t len)
             }
             trace_npcm_gmac_packet_desc_read(DEVICE(gmac)->canonical_path,
                                              desc_addr);
-            if (gmac_read_rx_desc(desc_addr, &rx_desc)) {
+            if (gmac_read_rx_desc(gmac, desc_addr, &rx_desc)) {
                 qemu_log_mask(LOG_GUEST_ERROR,
                               "RX Descriptor @ 0x%x cant be read\n",
                               desc_addr);
@@ -476,7 +481,7 @@ static ssize_t gmac_receive(NetClientState *nc, const uint8_t *buf, size_t len)
     trace_npcm_gmac_packet_received(DEVICE(gmac)->canonical_path, left_frame);
     gmac_dma_set_state(gmac, NPCM_DMA_STATUS_RX_PROCESS_STATE_SHIFT,
         NPCM_DMA_STATUS_RX_RUNNING_WAITING_STATE);
-    gmac_write_rx_desc(desc_addr, &rx_desc);
+    gmac_write_rx_desc(gmac, desc_addr, &rx_desc);
 
     /* Get next descriptor address (chained or sequential) */
     if (rx_desc.rdes1 & RX_DESC_RDES1_RC_END_RING_MASK) {
@@ -529,7 +534,7 @@ static void gmac_try_send_next_packet(NPCMGMACState *gmac)
     while (true) {
         gmac_dma_set_state(gmac, NPCM_DMA_STATUS_TX_PROCESS_STATE_SHIFT,
             NPCM_DMA_STATUS_TX_RUNNING_FETCHING_STATE);
-        if (gmac_read_tx_desc(desc_addr, &tx_desc)) {
+        if (gmac_read_tx_desc(gmac, desc_addr, &tx_desc)) {
             qemu_log_mask(LOG_GUEST_ERROR,
                           "TX Descriptor @ 0x%x can't be read\n",
                           desc_addr);
@@ -573,7 +578,7 @@ static void gmac_try_send_next_packet(NPCMGMACState *gmac)
         }
 
         /* step 5 */
-        if (dma_memory_read(&address_space_memory, tx_buf_addr,
+        if (dma_memory_read(&gmac->dma_as, tx_buf_addr,
                             tx_send_buffer + prev_buf_size,
                             tx_buf_len, MEMTXATTRS_UNSPECIFIED)) {
             qemu_log_mask(LOG_GUEST_ERROR, "%s: Failed to read packet @ 0x%x\n",
@@ -593,7 +598,7 @@ static void gmac_try_send_next_packet(NPCMGMACState *gmac)
                 tx_send_buffer = g_realloc(tx_send_buffer, tx_buffer_size);
             }
 
-            if (dma_memory_read(&address_space_memory, tx_buf_addr,
+            if (dma_memory_read(&gmac->dma_as, tx_buf_addr,
                                 tx_send_buffer + prev_buf_size,
                                 tx_buf_len, MEMTXATTRS_UNSPECIFIED)) {
                 qemu_log_mask(LOG_GUEST_ERROR,
@@ -618,7 +623,7 @@ static void gmac_try_send_next_packet(NPCMGMACState *gmac)
         /* step 6 */
         gmac_dma_set_state(gmac, NPCM_DMA_STATUS_TX_PROCESS_STATE_SHIFT,
             NPCM_DMA_STATUS_TX_RUNNING_CLOSING_STATE);
-        gmac_write_tx_desc(desc_addr, &tx_desc);
+        gmac_write_tx_desc(gmac, desc_addr, &tx_desc);
         if (tx_desc.tdes1 & TX_DESC_TDES1_TX_END_RING_MASK) {
             desc_addr = gmac->regs[R_NPCM_DMA_TX_BASE_ADDR];
         } else if (tx_desc.tdes1 & TX_DESC_TDES1_SEC_ADDR_CHND_MASK) {
@@ -905,6 +910,7 @@ static void npcm_gmac_realize(DeviceState *dev, Error **errp)
                                            (gmac->conf.macaddr.a[3] << 16) + \
                                            (gmac->conf.macaddr.a[4] << 8) + \
                                             gmac->conf.macaddr.a[5];
+    address_space_init(&gmac->dma_as, get_system_memory(), "npcm-gmac");
 }
 
 static void npcm_gmac_unrealize(DeviceState *dev)
@@ -912,6 +918,7 @@ static void npcm_gmac_unrealize(DeviceState *dev)
     NPCMGMACState *gmac = NPCM_GMAC(dev);
 
     qemu_del_nic(gmac->nic);
+    address_space_destroy(&gmac->dma_as);
 }
 
 static const VMStateDescription vmstate_npcm_gmac = {
