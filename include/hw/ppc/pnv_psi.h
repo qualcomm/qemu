@@ -37,6 +37,9 @@ struct PnvPsi {
     MemoryRegion regs_mr;
     uint64_t bar;
 
+    /* address space used to send interrupt notifications */
+    AddressSpace as;
+
     /* FSP region not supported */
     /* MemoryRegion fsp_mr; */
     uint64_t fsp_bar;
