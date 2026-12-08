@@ -2267,6 +2267,14 @@ unmap:
     address_space_unmap(&vmbus->int_page_as, int_map, len, 1, is_dirty);
 }
 
+/* Memory the bus and its devices access, as set on the VMBus bridge */
+static MemoryRegion *vmbus_memory(VMBus *vmbus)
+{
+    VMBusBridge *bridge = VMBUS_BRIDGE(BUS(vmbus)->parent);
+
+    return bridge->memory ?: get_system_memory();
+}
+
 static void vmbus_dev_realize(DeviceState *dev, Error **errp)
 {
     VMBusDevice *vdev = VMBUS_DEVICE(dev);
@@ -2301,7 +2309,7 @@ static void vmbus_dev_realize(DeviceState *dev, Error **errp)
         }
     }
 
-    address_space_init(&vdev->as, get_system_memory(), "vmbus-dev");
+    address_space_init(&vdev->as, vmbus_memory(vmbus), "vmbus-dev");
     vdev->dma_as = &vdev->as;
 
     create_channels(vmbus, vdev, &err);
@@ -2440,7 +2448,7 @@ static void vmbus_realize(BusState *bus, Error **errp)
     VMBus *vmbus = VMBUS(bus);
 
     qemu_mutex_init(&vmbus->rx_queue_lock);
-    address_space_init(&vmbus->int_page_as, get_system_memory(),
+    address_space_init(&vmbus->int_page_as, vmbus_memory(vmbus),
                        "vmbus-int-page");
 
     QTAILQ_INIT(&vmbus->gpadl_list);
@@ -2698,6 +2706,8 @@ static const VMStateDescription vmstate_vmbus_bridge = {
 
 static const Property vmbus_bridge_props[] = {
     DEFINE_PROP_UINT8("irq", VMBusBridge, irq, 7),
+    DEFINE_PROP_LINK("memory", VMBusBridge, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void vmbus_bridge_class_init(ObjectClass *klass, const void *data)
