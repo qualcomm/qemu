@@ -241,6 +241,31 @@ static void virt_init(MachineState *ms)
                             base_memmap[VIRT_MMIO].size, VIRTIO_IRQ_BASE,
                             VIRTIO_DEV_COUNT, l2vic_phandle);
 
+    hex_board_fdt_add_cpus(ms);
+    if (linux_guest) {
+        hex_board_fdt_add_vm_timer(ms, 0xab000000, 0x1000, 12);
+    }
+    hex_board_create_uart(ms, base_memmap[VIRT_UART0].base,
+                          base_memmap[VIRT_UART0].size, VIRT_UART0_IRQ,
+                          l2vic_phandle);
+#ifdef CONFIG_X_QUP_GENI_UART_RUST
+    fdt_add_qup_uart(ms, l2vic_phandle);
+#endif
+
+    /* -dtb replaces the device tree that the devices above were described in */
+    if (ms->dtb) {
+        g_free(ms->fdt);
+        ms->fdt = load_device_tree(ms->dtb, &vms->fdt_size);
+        if (!ms->fdt) {
+            error_report("could not load device tree '%s'", ms->dtb);
+            exit(1);
+        }
+        if (ms->kernel_cmdline && *ms->kernel_cmdline) {
+            qemu_fdt_setprop_string(ms->fdt, "/chosen", "bootargs",
+                                    ms->kernel_cmdline);
+        }
+    }
+
     if (hms->hvm_enabled && ms->kernel_filename) {
         HexagonHVMState *hvm = HEXAGON_HVM(hms->hvm);
 
@@ -265,17 +290,6 @@ static void virt_init(MachineState *ms)
     }
     hex_board_create_cpus(ms, have_start, start,
                           m_cfg->cfgtable.dma_version);
-
-    hex_board_fdt_add_cpus(ms);
-    if (linux_guest) {
-        hex_board_fdt_add_vm_timer(ms, 0xab000000, 0x1000, 12);
-    }
-    hex_board_create_uart(ms, base_memmap[VIRT_UART0].base,
-                          base_memmap[VIRT_UART0].size, VIRT_UART0_IRQ,
-                          l2vic_phandle);
-#ifdef CONFIG_X_QUP_GENI_UART_RUST
-    fdt_add_qup_uart(ms, l2vic_phandle);
-#endif
 
     hex_board_load_fdt(ms, vms->fdt_size, fdt_addr);
 }
