@@ -75,6 +75,7 @@ struct HPETState {
     QemuMutex lock;
     MemoryRegion iomem;
     AddressSpace as;
+    MemoryRegion *memory;
     uint64_t hpet_offset;
     QemuSeqLock state_version;
     qemu_irq irqs[HPET_NUM_IRQ_ROUTES];
@@ -719,6 +720,11 @@ static void hpet_realize(DeviceState *dev, Error **errp)
     int i;
     HPETTimer *timer;
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     if (s->num_timers < HPET_MIN_TIMERS || s->num_timers > HPET_MAX_TIMERS) {
         error_setg(errp, "hpet.num_timers must be between %d and %d",
                    HPET_MIN_TIMERS, HPET_MAX_TIMERS);
@@ -758,7 +764,7 @@ static void hpet_realize(DeviceState *dev, Error **errp)
 
     qdev_init_gpio_in(dev, hpet_handle_legacy_irq, 2);
     qdev_init_gpio_out(dev, &s->pit_enabled, 1);
-    address_space_init(&s->as, get_system_memory(), "hpet");
+    address_space_init(&s->as, s->memory, "hpet");
 }
 
 static void hpet_unrealize(DeviceState *dev)
@@ -772,6 +778,8 @@ static const Property hpet_device_properties[] = {
     DEFINE_PROP_UINT8("timers", HPETState, num_timers, HPET_MIN_TIMERS),
     DEFINE_PROP_BIT("msi", HPETState, flags, HPET_MSI_SUPPORT, false),
     DEFINE_PROP_UINT32(HPET_INTCAP, HPETState, intcap, 0),
+    DEFINE_PROP_LINK("memory", HPETState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void hpet_device_class_init(ObjectClass *klass, const void *data)
