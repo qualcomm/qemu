@@ -14,6 +14,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/host-utils.h"
 #include "qemu/module.h"
 #include "system/kvm.h"
@@ -42,6 +43,7 @@ struct KVMClockState {
     bool clock_valid;
     /* address space used to read the vCPU pvclock structure */
     AddressSpace as;
+    MemoryRegion *memory;
 
     /* whether the 'clock' value was obtained in the 'paused' state */
     bool runstate_paused;
@@ -277,12 +279,17 @@ static void kvmclock_realize(DeviceState *dev, Error **errp)
 {
     KVMClockState *s = KVM_CLOCK(dev);
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     if (!kvm_enabled()) {
         error_setg(errp, "kvmclock device requires KVM");
         return;
     }
 
-    address_space_init(&s->as, get_system_memory(), "kvmclock");
+    address_space_init(&s->as, s->memory, "kvmclock");
     kvm_update_clock(s);
 
     s->kvmclock_vcpufd_change_notifier.notify = kvmclock_set_clock;
@@ -364,11 +371,17 @@ static const VMStateDescription kvmclock_vmsd = {
     }
 };
 
+static const Property kvmclock_properties[] = {
+    DEFINE_PROP_LINK("memory", KVMClockState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void kvmclock_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = kvmclock_realize;
+    device_class_set_props(dc, kvmclock_properties);
     dc->unrealize = kvmclock_unrealize;
     dc->vmsd = &kvmclock_vmsd;
 }
@@ -390,7 +403,11 @@ void kvmclock_create(bool create_always)
     if (create_always ||
         cpu->env.features[FEAT_KVM] & (CPUID_KVM_CLOCK |
                                        CPUID_KVM_CLOCK2)) {
-        sysbus_create_simple(TYPE_KVM_CLOCK, -1, NULL);
+        DeviceState *dev = qdev_new(TYPE_KVM_CLOCK);
+
+        object_property_set_link(OBJECT(dev), "memory",
+                                 OBJECT(CPU(cpu)->memory), &error_abort);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     }
 }
 
