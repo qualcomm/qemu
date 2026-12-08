@@ -1233,6 +1233,11 @@ static void mos6522_q800_via1_realize(DeviceState *dev, Error **errp)
     struct tm tm;
     int ret;
 
+    if (!v1s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     v1s->one_second_timer = timer_new_ms(QEMU_CLOCK_VIRTUAL, via1_one_second,
                                          v1s);
     via1_one_second_update(v1s);
@@ -1267,7 +1272,7 @@ static void mos6522_q800_via1_realize(DeviceState *dev, Error **errp)
         }
     }
 
-    address_space_init(&v1s->as, get_system_memory(), "q800-via1");
+    address_space_init(&v1s->as, v1s->memory, "q800-via1");
 }
 
 static void mos6522_q800_via1_unrealize(DeviceState *dev)
@@ -1333,6 +1338,8 @@ static const VMStateDescription vmstate_q800_via1 = {
 
 static const Property mos6522_q800_via1_properties[] = {
     DEFINE_PROP_DRIVE("drive", MOS6522Q800VIA1State, blk),
+    DEFINE_PROP_LINK("memory", MOS6522Q800VIA1State, memory,
+                     TYPE_MEMORY_REGION, MemoryRegion *),
 };
 
 static void mos6522_q800_via1_class_init(ObjectClass *oc, const void *data)

@@ -347,6 +347,8 @@ static void q800_machine_init(MachineState *machine)
                             blk_by_legacy_dinfo(dinfo));
     }
     sysbus = SYS_BUS_DEVICE(&m->via1);
+    object_property_set_link(OBJECT(sysbus), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     sysbus_realize(sysbus, &error_fatal);
     memory_region_add_subregion(&m->macio, VIA_BASE - IO_BASE,
                                 sysbus_mmio_get_region(sysbus, 1));
