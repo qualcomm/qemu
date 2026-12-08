@@ -97,7 +97,8 @@ static bool macio_common_realize(PCIDevice *d, Error **errp)
     SysBusDevice *sbd;
 
     object_property_set_link(OBJECT(&s->dbdma), "dma",
-                             OBJECT(get_system_memory()), &error_abort);
+                             OBJECT(s->dma_mr ?: get_system_memory()),
+                             &error_abort);
     if (!qdev_realize(DEVICE(&s->dbdma), BUS(&s->macio_bus), errp)) {
         return false;
     }
@@ -129,7 +130,8 @@ static bool macio_realize_ide(MacIOState *s, MACIOIDEState *ide,
     qdev_prop_set_uint32(DEVICE(ide), "channel", dmaid);
     object_property_set_link(OBJECT(ide), "dbdma", OBJECT(&s->dbdma),
                              &error_abort);
-    object_property_set_link(OBJECT(ide), "dma", OBJECT(get_system_memory()),
+    object_property_set_link(OBJECT(ide), "dma",
+                             OBJECT(s->dma_mr ?: get_system_memory()),
                              &error_abort);
     macio_ide_register_dma(ide);
     if (!qdev_realize(DEVICE(ide), BUS(&s->macio_bus), errp)) {
@@ -428,6 +430,8 @@ static void macio_newworld_class_init(ObjectClass *oc, const void *data)
 
 static const Property macio_properties[] = {
     DEFINE_PROP_UINT64("frequency", MacIOState, frequency, 0),
+    DEFINE_PROP_LINK("dma", MacIOState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void macio_class_init(ObjectClass *klass, const void *data)

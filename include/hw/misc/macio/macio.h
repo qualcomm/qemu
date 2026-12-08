@@ -114,6 +114,7 @@ struct MacIOState {
     PMUState pmu;
     DBDMAState dbdma;
     ESCCState escc;
+    MemoryRegion *dma_mr;
     uint64_t frequency;
 };
 
