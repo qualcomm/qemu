@@ -5,6 +5,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "hw/core/qdev-properties.h"
 #include "ufs-sysbus.h"
 #include "migration/vmstate.h"
@@ -14,7 +15,12 @@ static void ufs_sysbus_realize(DeviceState *dev, Error **errp)
 {
     SysbusUfsState *s = SYSBUS_UFS(dev);
 
-    address_space_init(&s->dma_as, get_system_memory(), "ufs-sysbus");
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
+    address_space_init(&s->dma_as, s->dma_mr, "ufs-sysbus");
     if (!ufs_realize(&s->ufs, dev, &s->dma_as, errp)) {
         address_space_destroy(&s->dma_as);
         return;
@@ -56,6 +62,8 @@ static const Property ufs_sysbus_props[] = {
                        UFS_FAULT_INJECT_ABORT_SUCCESS,
                        ufs_prop_fault_inject_mode, UfsFaultInjectMode),
     DEFINE_PROP_UINT8("num-lanes", SysbusUfsState, ufs.params.num_lanes, 1),
+    DEFINE_PROP_LINK("dma", SysbusUfsState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static const VMStateDescription ufs_sysbus_vmstate = {
