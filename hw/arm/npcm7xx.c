@@ -684,6 +684,8 @@ static void npcm7xx_realize(DeviceState *dev, Error **errp)
         s->emc[i].emc_num = i;
         snprintf(alias, sizeof(alias), "emc%u", i);
         qemu_configure_nic_device(DEVICE(sbd), true, alias);
+        object_property_set_link(OBJECT(sbd), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
 
         /*
          * The device exists regardless of whether it's connected to a QEMU
