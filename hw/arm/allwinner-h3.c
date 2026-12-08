@@ -250,6 +250,11 @@ static void allwinner_h3_realize(DeviceState *dev, Error **errp)
         { AW_H3_DEV_EHCI1, AW_H3_GIC_SPI_EHCI1 },
         { AW_H3_DEV_EHCI2, AW_H3_GIC_SPI_EHCI2 },
         { AW_H3_DEV_EHCI3, AW_H3_GIC_SPI_EHCI3 },
+    }, ohci_devs[] = {
+        { AW_H3_DEV_OHCI0, AW_H3_GIC_SPI_OHCI0 },
+        { AW_H3_DEV_OHCI1, AW_H3_GIC_SPI_OHCI1 },
+        { AW_H3_DEV_OHCI2, AW_H3_GIC_SPI_OHCI2 },
+        { AW_H3_DEV_OHCI3, AW_H3_GIC_SPI_OHCI3 },
     };
     AwH3State *s = AW_H3(dev);
     unsigned i;
@@ -401,18 +406,18 @@ static void allwinner_h3_realize(DeviceState *dev, Error **errp)
                                             ehci_devs[i].irq));
     }
 
-    sysbus_create_simple("sysbus-ohci", s->memmap[AW_H3_DEV_OHCI0],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_OHCI0));
-    sysbus_create_simple("sysbus-ohci", s->memmap[AW_H3_DEV_OHCI1],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_OHCI1));
-    sysbus_create_simple("sysbus-ohci", s->memmap[AW_H3_DEV_OHCI2],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_OHCI2));
-    sysbus_create_simple("sysbus-ohci", s->memmap[AW_H3_DEV_OHCI3],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_OHCI3));
+    for (i = 0; i < ARRAY_SIZE(ohci_devs); i++) {
+        DeviceState *ohci = qdev_new("sysbus-ohci");
+
+        object_property_set_link(OBJECT(ohci), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(ohci), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(ohci), 0,
+                        s->memmap[ohci_devs[i].dev]);
+        sysbus_connect_irq(SYS_BUS_DEVICE(ohci), 0,
+                           qdev_get_gpio_in(DEVICE(&s->gic),
+                                            ohci_devs[i].irq));
+    }
 
     /* UART0. For future clocktree API: All UARTS are connected to APB2_CLK. */
     serial_mm_init(get_system_memory(), s->memmap[AW_H3_DEV_UART0], 2,
