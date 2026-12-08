@@ -328,6 +328,7 @@ struct AMDVIState {
     AMDVIPCIState *pci;         /* IOMMU PCI device             */
     char *pci_id;               /* ID of AMDVI-PCI device, if user created */
     AddressSpace sysmem_as;     /* untranslated view of system memory */
+    MemoryRegion *memory;
 
     uint32_t version;
 

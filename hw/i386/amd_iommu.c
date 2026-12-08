@@ -2814,7 +2814,8 @@ static void amdvi_sysbus_realize(DeviceState *dev, Error **errp)
         }
     }
 
-    address_space_init(&s->sysmem_as, get_system_memory(), "amdvi-sysmem");
+    address_space_init(&s->sysmem_as, s->memory ?: get_system_memory(),
+                       "amdvi-sysmem");
     pci_setup_iommu(s->root_bus, &amdvi_iommu_ops, s);
     amdvi_init(s);
 }
@@ -2830,6 +2831,8 @@ static const Property amdvi_properties[] = {
     DEFINE_PROP_BOOL("xtsup", AMDVIState, xtsup, false),
     DEFINE_PROP_STRING("pci-id", AMDVIState, pci_id),
     DEFINE_PROP_BOOL("dma-remap", AMDVIState, dma_remap, false),
+    DEFINE_PROP_LINK("memory", AMDVIState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static const VMStateDescription vmstate_amdvi_sysbus = {
