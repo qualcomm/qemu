@@ -1957,7 +1957,8 @@ static void spapr_phb_realize(DeviceState *dev, Error **errp)
 
     /* DMA setup */
     for (i = 0; i < windows_supported; ++i) {
-        tcet = spapr_tce_new_table(DEVICE(sphb), sphb->dma_liobn[i]);
+        tcet = spapr_tce_new_table(DEVICE(sphb), sphb->dma_liobn[i],
+                                   get_system_memory());
         if (!tcet) {
             error_setg(errp, "Creating window#%d failed for %s",
                        i, sphb->dtbusname);

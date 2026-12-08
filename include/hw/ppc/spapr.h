@@ -872,6 +872,7 @@ struct SpaprTceTable {
     IOMMUMemoryRegion iommu;
     /* address space TCE translations target */
     AddressSpace target_as;
+    MemoryRegion *memory;
     struct SpaprVioDevice *vdev; /* for @bypass migration compatibility only */
     QLIST_ENTRY(SpaprTceTable) list;
 };
@@ -892,7 +893,8 @@ void close_htab_fd(SpaprMachineState *spapr);
 void spapr_setup_hpt(SpaprMachineState *spapr);
 void spapr_free_hpt(SpaprMachineState *spapr);
 void spapr_check_mmu_mode(bool guest_radix);
-SpaprTceTable *spapr_tce_new_table(DeviceState *owner, uint32_t liobn);
+SpaprTceTable *spapr_tce_new_table(DeviceState *owner, uint32_t liobn,
+                                   MemoryRegion *memory);
 void spapr_tce_table_enable(SpaprTceTable *tcet,
                             uint32_t page_shift, uint64_t bus_offset,
                             uint32_t nb_table);
