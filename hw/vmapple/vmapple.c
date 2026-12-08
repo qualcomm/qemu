@@ -161,6 +161,8 @@ static void create_bdif(VMAppleMachineState *vms, MemoryRegion *mem)
 
     qdev_prop_set_drive(DEVICE(bdif), "aux", blk_by_legacy_dinfo(di_aux));
     qdev_prop_set_drive(DEVICE(bdif), "root", blk_by_legacy_dinfo(di_root));
+    object_property_set_link(OBJECT(bdif), "dma", OBJECT(get_system_memory()),
+                             &error_abort);
 
     sysbus_realize_and_unref(bdif_sb, &error_fatal);
 }
