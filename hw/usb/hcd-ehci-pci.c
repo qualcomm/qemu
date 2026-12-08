@@ -67,7 +67,8 @@ static void usb_ehci_pci_realize(PCIDevice *dev, Error **errp)
 
     s->irq = pci_allocate_irq(dev);
     s->as = pci_get_address_space(dev);
-    address_space_init(&i->no_busmaster_as, get_system_memory(),
+    address_space_init(&i->no_busmaster_as,
+                       i->no_busmaster_mr ?: get_system_memory(),
                        "ehci-pci-no-busmaster");
 
     usb_ehci_realize(s, DEVICE(dev), NULL);
@@ -140,6 +141,8 @@ static void usb_ehci_pci_write_config(PCIDevice *dev, uint32_t addr,
 
 static const Property ehci_pci_properties[] = {
     DEFINE_EHCI_COMMON_PROPERTIES(EHCIPCIState),
+    DEFINE_PROP_LINK("no-busmaster-memory", EHCIPCIState, no_busmaster_mr,
+                     TYPE_MEMORY_REGION, MemoryRegion *),
 };
 
 static const VMStateDescription vmstate_ehci_pci = {

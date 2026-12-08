@@ -356,6 +356,7 @@ struct EHCIPCIState {
 
     EHCIState ehci;
     AddressSpace no_busmaster_as;
+    MemoryRegion *no_busmaster_mr;
 };
 
 
