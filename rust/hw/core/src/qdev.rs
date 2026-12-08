@@ -5,8 +5,8 @@
 //! Bindings to create devices and access device functionality from Rust.
 
 use std::{
-    ffi::{c_int, c_void, CStr, CString},
-    ptr::{addr_of, NonNull},
+    ffi::{c_char, c_int, c_void, CStr, CString},
+    ptr::{self, addr_of, NonNull},
 };
 
 use chardev::Chardev;
@@ -132,6 +132,8 @@ unsafe extern "C" fn rust_resettable_exit_fn<T: ResettablePhasesImpl>(
 /// [`bindings::PropertyInfo`] pointer for the trait implementation to be safe.
 pub unsafe trait QDevProp {
     const BASE_INFO: *const bindings::PropertyInfo;
+    /// For link properties, the QOM type of the linked object.
+    const LINK_TYPE: *const c_char = ptr::null();
     #[doc(hidden)] // https://github.com/rust-lang/rust/issues/149635
     const BIT_INFO: *const bindings::PropertyInfo = {
         panic!("invalid type for bit property");
