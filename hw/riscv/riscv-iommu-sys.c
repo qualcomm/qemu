@@ -259,7 +259,9 @@ static void riscv_iommu_sys_realize(DeviceState *dev, Error **errp)
     PCIBus *pci_bus;
     qemu_irq irq;
 
-    qdev_realize(DEVICE(&s->iommu), NULL, errp);
+    if (!qdev_realize(DEVICE(&s->iommu), NULL, errp)) {
+        return;
+    }
     sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->iommu.regs_mr);
     if (s->addr) {
         sysbus_mmio_map(SYS_BUS_DEVICE(s), 0, s->addr);
@@ -296,6 +298,7 @@ static void riscv_iommu_sys_init(Object *obj)
 }
 
 DeviceState *riscv_create_iommu_sys(DeviceState *mmio_irqchip,
+                                    MemoryRegion *sysmem,
                                     hwaddr addr, int base_irq,
                                     int hpm_counters,
                                     bool is_32_bit)
@@ -308,6 +311,8 @@ DeviceState *riscv_create_iommu_sys(DeviceState *mmio_irqchip,
     object_property_set_link(OBJECT(iommu_sys), "irqchip",
                              OBJECT(mmio_irqchip),
                              &error_fatal);
+    object_property_set_link(OBJECT(iommu_sys), "memory", OBJECT(sysmem),
+                             &error_abort);
     /*
      * For riscv64 use a physical address size of 56 bits (44 bit PPN),
      * and for riscv32 use 34 bits (22 bit PPN).

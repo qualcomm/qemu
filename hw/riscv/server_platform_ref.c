@@ -644,7 +644,8 @@ static void rvserver_ref_machine_init(MachineState *machine)
         create_fdt(s, memmap);
     }
 
-    riscv_create_iommu_sys(mmio_irqchip, s->memmap[RVSERVER_IOMMU_SYS].base,
+    riscv_create_iommu_sys(mmio_irqchip, system_memory,
+                           s->memmap[RVSERVER_IOMMU_SYS].base,
                            IOMMU_SYS_IRQ, RVSERVER_IOMMU_HPM_COUNTERS,
                            false);
 
