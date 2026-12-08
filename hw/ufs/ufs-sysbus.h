@@ -18,6 +18,7 @@ struct SysbusUfsState {
 
     UfsHc ufs;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 };
 
 #endif /* HW_UFS_UFS_SYSBUS_H */
