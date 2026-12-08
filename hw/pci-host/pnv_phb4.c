@@ -2029,6 +2029,11 @@ void pnv_phb4_realize(DeviceState *dev, Error **errp)
     int nr_irqs;
     char name[32];
 
+    if (!phb->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     /* Set the "big_phb" flag */
     phb->big_phb = phb->phb_id == 0 || phb->phb_id == 3;
 
@@ -2055,7 +2060,7 @@ void pnv_phb4_realize(DeviceState *dev, Error **errp)
     pnv_phb4_xscom_realize(phb);
 
     qemu_register_resettable(OBJECT(dev));
-    address_space_init(&phb->sysmem_as, get_system_memory(), "pnv-phb4-sysmem");
+    address_space_init(&phb->sysmem_as, phb->memory, "pnv-phb4-sysmem");
 }
 
 static void pnv_phb4_unrealize(DeviceState *dev)
@@ -2150,6 +2155,8 @@ static const Property pnv_phb4_properties[] = {
     DEFINE_PROP_LINK("pec", PnvPHB4, pec, TYPE_PNV_PHB4_PEC,
                      PnvPhb4PecState *),
     DEFINE_PROP_LINK("phb-base", PnvPHB4, phb_base, TYPE_PNV_PHB, PnvPHB *),
+    DEFINE_PROP_LINK("memory", PnvPHB4, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void pnv_phb4_class_init(ObjectClass *klass, const void *data)

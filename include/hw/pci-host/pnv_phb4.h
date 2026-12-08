@@ -89,6 +89,7 @@ struct PnvPHB4 {
 
     /* untranslated view of system memory, for tables, DMA and interrupts */
     AddressSpace sysmem_as;
+    MemoryRegion *memory;
 
     /* The owner PEC */
     PnvPhb4PecState *pec;
