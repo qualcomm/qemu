@@ -349,7 +349,8 @@ void uefi_vars_realize(uefi_vars_state *uv, Error **errp)
         return;
     }
 
-    address_space_init(&uv->dma_as, get_system_memory(), "uefi-vars");
+    address_space_init(&uv->dma_as, uv->dma_mr ?: get_system_memory(),
+                       "uefi-vars");
 }
 
 void uefi_vars_unrealize(uefi_vars_state *uv)
