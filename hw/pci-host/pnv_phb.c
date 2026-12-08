@@ -18,6 +18,7 @@
 #include "hw/ppc/pnv.h"
 #include "hw/core/qdev-properties.h"
 #include "qom/object.h"
+#include "system/address-spaces.h"
 #include "system/system.h"
 
 
@@ -112,6 +113,7 @@ static void pnv_phb_realize(DeviceState *dev, Error **errp)
     PnvPHB *phb = PNV_PHB(dev);
     PCIHostState *pci = PCI_HOST_BRIDGE(dev);
     g_autofree char *phb_typename = NULL;
+    MemoryRegion *memory = phb->memory ?: get_system_memory();
 
     if (!phb->version) {
         error_setg(errp, "version not specified");
@@ -153,6 +155,8 @@ static void pnv_phb_realize(DeviceState *dev, Error **errp)
     if (phb->version == 3) {
         object_property_set_link(phb->backend, "chip",
                                  OBJECT(phb->chip), errp);
+        object_property_set_link(phb->backend, "memory", OBJECT(memory),
+                                 errp);
     } else {
         object_property_set_link(phb->backend, "pec", OBJECT(phb->pec), errp);
     }
@@ -193,6 +197,9 @@ static const Property pnv_phb_properties[] = {
 
     DEFINE_PROP_LINK("pec", PnvPHB, pec, TYPE_PNV_PHB4_PEC,
                      PnvPhb4PecState *),
+
+    DEFINE_PROP_LINK("memory", PnvPHB, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void pnv_phb_class_init(ObjectClass *klass, const void *data)
