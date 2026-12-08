@@ -4,6 +4,7 @@
 pub use crate::memory::AddressSpace;
 pub use crate::memory::hwaddr;
 pub use crate::memory::MemoryRegion;
+pub use crate::memory::MemoryRegionLink;
 pub use crate::memory::MemoryRegionOps;
 pub use crate::memory::MemoryRegionOpsBuilder;
 pub use crate::memory::MemTxAttrs;

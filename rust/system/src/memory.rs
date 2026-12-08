@@ -5,11 +5,14 @@
 //! Bindings for `MemoryRegion`, `MemoryRegionOps` and `MemTxAttrs`
 
 use std::{
-    ffi::{c_uint, c_void, CStr, CString},
+    cell::Cell,
+    ffi::{c_char, c_uint, c_void, CStr, CString},
     marker::PhantomData,
+    ptr::{self, addr_of},
 };
 
 use common::{callbacks::FnCall, uninit::MaybeUninitField, zeroable::Zeroable, Opaque};
+use hwcore::QDevProp;
 use qom::prelude::*;
 
 use crate::bindings::{self, device_endian, memory_region_init_io};
@@ -176,6 +179,39 @@ unsafe impl ObjectType for MemoryRegion {
 
 qom_isa!(MemoryRegion: Object);
 
+/// A link property pointing to a [`MemoryRegion`], to be declared with
+/// `#[property]` in a device.
+#[repr(transparent)]
+pub struct MemoryRegionLink(Cell<*mut bindings::MemoryRegion>);
+
+// SAFETY: the link is only set by QOM, under the BQL, before the device is
+// realized; it is read-only afterwards.
+unsafe impl Send for MemoryRegionLink {}
+unsafe impl Sync for MemoryRegionLink {}
+
+impl MemoryRegionLink {
+    /// Return the linked memory region, if the property was set.
+    pub fn get(&self) -> Option<&MemoryRegion> {
+        let mr = self.0.get();
+        // SAFETY: the property holds a reference to the linked memory region,
+        // which lives at least as long as the device.
+        (!mr.is_null()).then(|| unsafe { MemoryRegion::from_raw(mr) })
+    }
+}
+
+impl Default for MemoryRegionLink {
+    fn default() -> Self {
+        Self(Cell::new(ptr::null_mut()))
+    }
+}
+
+// SAFETY: the property is a QOM link to a memory region
+unsafe impl QDevProp for MemoryRegionLink {
+    const BASE_INFO: *const hwcore::bindings::PropertyInfo =
+        addr_of!(hwcore::bindings::qdev_prop_link);
+    const LINK_TYPE: *const c_char = bindings::TYPE_MEMORY_REGION.as_ptr().cast();
+}
+
 /// A safe wrapper around [`bindings::AddressSpace`].
 #[repr(transparent)]
 #[derive(common::Wrapper)]
@@ -193,6 +229,18 @@ impl AddressSpace {
     /// [`init_system_memory`](Self::init_system_memory), before being used.
     pub const unsafe fn uninit() -> Self {
         Self(unsafe { Opaque::uninit() })
+    }
+
+    /// Initialize the address space on top of `root`.
+    ///
+    /// # Safety
+    ///
+    /// The address space must not be already initialized, and must not be
+    /// moved until it is destroyed with [`destroy`](Self::destroy).
+    pub unsafe fn init(&self, root: &MemoryRegion, name: &CStr) {
+        unsafe {
+            bindings::address_space_init(self.as_mut_ptr(), root.as_mut_ptr(), name.as_ptr());
+        }
     }
 
     /// Initialize the address space on top of the system memory region.
