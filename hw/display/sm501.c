@@ -2158,6 +2158,7 @@ static void sm501_sysbus_init(Object *o)
 
     object_initialize_child(o, "ohci", ohci, TYPE_SYSBUS_OHCI);
     object_property_add_alias(o, "dma-offset", OBJECT(ohci), "dma-offset");
+    object_property_add_alias(o, "dma", OBJECT(ohci), "dma");
     qdev_prop_set_uint32(DEVICE(ohci), "num-ports", 2);
 
     object_initialize_child(o, "serial", smm, TYPE_SERIAL_MM);

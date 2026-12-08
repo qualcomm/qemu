@@ -658,6 +658,8 @@ static void npcm8xx_realize(DeviceState *dev, Error **errp)
                                  &error_abort);
         object_property_set_uint(OBJECT(&s->ohci[i]), "firstport", i,
                                  &error_abort);
+        object_property_set_link(OBJECT(&s->ohci[i]), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
         sysbus_realize(SYS_BUS_DEVICE(&s->ohci[i]), &error_abort);
         sysbus_mmio_map(SYS_BUS_DEVICE(&s->ohci[i]), 0, npcm8xx_ohci_addr[i]);
         sysbus_connect_irq(SYS_BUS_DEVICE(&s->ohci[i]), 0,
