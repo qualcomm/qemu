@@ -27,7 +27,8 @@
 #include "qemu/osdep.h"
 #include "hw/core/sysbus.h"
 #include "hw/sparc/sun4u_iommu.h"
-#include "system/address-spaces.h"
+#include "hw/core/qdev-properties.h"
+#include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "trace.h"
@@ -296,11 +297,16 @@ static void iommu_realize(DeviceState *ds, Error **errp)
     SysBusDevice *sbd = SYS_BUS_DEVICE(ds);
     Object *obj = OBJECT(ds);
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     memory_region_init_iommu(&s->iommu, sizeof(s->iommu),
                              TYPE_SUN4U_IOMMU_MEMORY_REGION, obj,
                              "iommu-sun4u", UINT64_MAX);
     address_space_init(&s->iommu_as, MEMORY_REGION(&s->iommu), "iommu-as");
-    address_space_init(&s->sysmem_as, get_system_memory(), "iommu-sysmem");
+    address_space_init(&s->sysmem_as, s->memory, "iommu-sysmem");
 
     memory_region_init_io(&s->iomem, obj, &iommu_mem_ops, s, "iommu",
                           IOMMU_NREGS * sizeof(uint64_t));
@@ -314,10 +320,16 @@ static void iommu_unrealize(DeviceState *ds)
     address_space_destroy(&s->sysmem_as);
 }
 
+static const Property iommu_properties[] = {
+    DEFINE_PROP_LINK("memory", IOMMUState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void iommu_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    device_class_set_props(dc, iommu_properties);
     device_class_set_legacy_reset(dc, iommu_reset);
     dc->realize = iommu_realize;
     dc->unrealize = iommu_unrealize;

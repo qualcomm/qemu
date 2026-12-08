@@ -39,6 +39,7 @@ struct IOMMUState {
     IOMMUMemoryRegion iommu;
     /* untranslated view of system memory, also translation target */
     AddressSpace sysmem_as;
+    MemoryRegion *memory;
 
     MemoryRegion iomem;
     uint64_t regs[IOMMU_NREGS];
