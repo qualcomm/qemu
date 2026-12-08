@@ -12,6 +12,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/scsi/lasi_ncr710.h"
 #include "hw/scsi/ncr53c710.h"
 #include "hw/core/sysbus.h"
@@ -176,11 +177,16 @@ static void lasi_ncr710_realize(DeviceState *dev, Error **errp)
     LasiNCR710State *s = LASI_NCR710(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     trace_lasi_ncr710_device_realize();
 
     scsi_bus_init(&s->ncr710.bus, sizeof(s->ncr710.bus), dev,
                   &lasi_ncr710_scsi_info);
-    address_space_init(&s->dma_as, get_system_memory(), "lasi-ncr710");
+    address_space_init(&s->dma_as, s->dma_mr, "lasi-ncr710");
     s->ncr710.as = &s->dma_as;
     s->ncr710.irq = s->lasi_irq;
     QTAILQ_INIT(&s->ncr710.queue);
@@ -230,6 +236,8 @@ DeviceState *lasi_ncr710_init(MemoryRegion *addr_space, hwaddr hpa,
     s = LASI_NCR710(dev);
     sbd = SYS_BUS_DEVICE(dev);
     s->lasi_irq = irq;
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(addr_space),
+                             &error_abort);
     sysbus_realize_and_unref(sbd, &error_fatal);
     memory_region_add_subregion(addr_space, hpa,
                                sysbus_mmio_get_region(sbd, 0));
@@ -246,11 +254,17 @@ static void lasi_ncr710_reset(DeviceState *dev)
     s->ncr710.dmode = 0;
 }
 
+static const Property lasi_ncr710_properties[] = {
+    DEFINE_PROP_LINK("dma", LasiNCR710State, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void lasi_ncr710_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = lasi_ncr710_realize;
+    device_class_set_props(dc, lasi_ncr710_properties);
     dc->unrealize = lasi_ncr710_unrealize;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
     dc->fw_name = "scsi";
