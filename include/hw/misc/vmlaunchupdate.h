@@ -28,6 +28,7 @@ typedef struct VMLaunchUpdateState {
     bool host_igvm_on_reset;
     ResettableState reset_state;
     AddressSpace as;
+    MemoryRegion *memory;
 } VMLaunchUpdateState;
 
 
