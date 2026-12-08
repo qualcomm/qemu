@@ -21,6 +21,7 @@ struct SysBusI82596State {
     SysBusDevice parent_obj;
 
     I82596State state;
+    MemoryRegion *dma_mr;
     uint16_t last_val;
     int val_index:1;
 };
