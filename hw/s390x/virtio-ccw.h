@@ -72,6 +72,7 @@ struct VirtioCcwDevice {
     VirtioBusState bus;
     /* used by the device to access memory */
     AddressSpace as;
+    MemoryRegion *dma_mr;
     uint32_t flags;
     uint8_t thinint_isc;
     AdapterRoutes routes;
