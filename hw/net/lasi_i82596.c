@@ -118,13 +118,18 @@ static void lasi_82596_realize(DeviceState *dev, Error **errp)
     SysBusI82596State *d = SYSBUS_I82596(dev);
     I82596State *s = &d->state;
 
+    if (!d->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->mmio, OBJECT(d), &lasi_82596_mem_ops, d,
                 "lasi_82596-mmio", PA_GET_MACADDR + 4);
 
     sysbus_init_irq(SYS_BUS_DEVICE(dev), &s->irq);
     sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->mmio);
 
-    i82596_common_init(dev, s, &net_lasi_82596_info);
+    i82596_common_init(dev, s, d->dma_mr, &net_lasi_82596_info);
 }
 
 static void lasi_82596_unrealize(DeviceState *dev)
@@ -157,6 +162,8 @@ static void lasi_82596_instance_init(Object *obj)
 
 static const Property lasi_82596_properties[] = {
     DEFINE_NIC_PROPERTIES(SysBusI82596State, state.conf),
+    DEFINE_PROP_LINK("dma", SysBusI82596State, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void lasi_82596_class_init(ObjectClass *klass, const void *data)
