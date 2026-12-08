@@ -126,6 +126,7 @@ struct AcpiGedState {
     uint32_t ged_event_bitmap;
     qemu_irq irq;
     AcpiGhesState ghes_state;
+    MemoryRegion *memory;
 };
 
 typedef struct AcpiGedClass {
