@@ -77,6 +77,7 @@ struct LasiState {
 
     MemoryRegion this_mem;
     AddressSpace as;
+    MemoryRegion *memory;
 };
 
 #endif
