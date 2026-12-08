@@ -1044,6 +1044,11 @@ static void astro_realize(DeviceState *obj, Error **errp)
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
     int i;
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->this_mem, OBJECT(s), &astro_chip_ops,
                           s, "astro", 0x40000);
     sysbus_init_mmio(sbd, &s->this_mem);
@@ -1054,7 +1059,7 @@ static void astro_realize(DeviceState *obj, Error **errp)
                              "iommu-astro", UINT64_MAX);
     address_space_init(&s->iommu_as, MEMORY_REGION(&s->iommu),
                        "bm-pci");
-    address_space_init(&s->sysmem_as, get_system_memory(), "astro-sysmem");
+    address_space_init(&s->sysmem_as, s->memory, "astro-sysmem");
 
     /* Create Elroys (PCI host bus chips).  */
     for (i = 0; i < ELROY_NUM; i++) {
@@ -1067,7 +1072,7 @@ static void astro_realize(DeviceState *obj, Error **errp)
         addr_offset = astro_elroy_hpa_offset(s, i);
         rope = astro_elroy_rope_nr(s, i);
 
-        elroy = elroy_init(i, get_system_memory());
+        elroy = elroy_init(i, s->memory);
         s->elroy[i] = elroy;
         elroy->hpa = ASTRO_HPA + addr_offset;
         elroy->pci_bus_num = i;
@@ -1118,6 +1123,8 @@ static const Property astro_props[] = {
     DEFINE_PROP_UINT8("phys-addr-bits", AstroState, phys_addr_bits, 32),
     DEFINE_PROP_BOOL("rotate-pci-pins", AstroState, rotate_pci_pins, false),
     DEFINE_PROP_BOOL("elroy1-on-rope2", AstroState, elroy1_on_rope2, false),
+    DEFINE_PROP_LINK("memory", AstroState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void astro_class_init(ObjectClass *klass, const void *data)
