@@ -1522,7 +1522,8 @@ static void virtio_iommu_device_realize(DeviceState *dev, Error **errp)
     qemu_add_machine_init_done_notifier(&s->machine_done);
 
     qemu_register_reset(virtio_iommu_system_reset, s);
-    address_space_init(&s->sysmem_as, get_system_memory(), "virtio-iommu");
+    address_space_init(&s->sysmem_as, s->memory ?: get_system_memory(),
+                       "virtio-iommu");
 }
 
 static void virtio_iommu_device_unrealize(DeviceState *dev)
@@ -1716,6 +1717,8 @@ static const Property virtio_iommu_properties[] = {
     DEFINE_PROP_GRANULE_MODE("granule", VirtIOIOMMU, granule_mode,
                              GRANULE_MODE_HOST),
     DEFINE_PROP_UINT8("aw-bits", VirtIOIOMMU, aw_bits, 64),
+    DEFINE_PROP_LINK("memory", VirtIOIOMMU, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void virtio_iommu_class_init(ObjectClass *klass, const void *data)
