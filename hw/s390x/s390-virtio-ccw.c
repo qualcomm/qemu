@@ -214,7 +214,8 @@ static void s390_memory_init(MachineState *machine)
     s390_stattrib_init();
 }
 
-static void s390_init_ipl_dev(const char *kernel_filename,
+static void s390_init_ipl_dev(MemoryRegion *sysmem,
+                              const char *kernel_filename,
                               const char *kernel_cmdline,
                               const char *initrd_filename, const char *firmware,
                               bool enforce_bios)
@@ -231,6 +232,8 @@ static void s390_init_ipl_dev(const char *kernel_filename,
     qdev_prop_set_string(dev, "cmdline", kernel_cmdline);
     qdev_prop_set_string(dev, "firmware", firmware);
     qdev_prop_set_bit(dev, "enforce_bios", enforce_bios);
+    object_property_set_link(OBJECT(dev), "memory", OBJECT(sysmem),
+                             &error_abort);
     object_property_add_child(qdev_get_machine(), TYPE_S390_IPL,
                               new);
     object_unref(new);
@@ -307,7 +310,8 @@ static void ccw_init(MachineState *machine)
 
     /* get a BUS */
     css_bus = virtual_css_bus_init();
-    s390_init_ipl_dev(machine->kernel_filename, machine->kernel_cmdline,
+    s390_init_ipl_dev(get_system_memory(),
+                      machine->kernel_filename, machine->kernel_cmdline,
                       machine->initrd_filename,
                       machine->firmware ?: "s390-ccw.img",
                       true);

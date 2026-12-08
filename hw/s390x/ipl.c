@@ -140,6 +140,11 @@ static void s390_ipl_realize(DeviceState *dev, Error **errp)
     char *magic;
     int kernel_size;
 
+    if (!ipl->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     int bios_size;
     char *bios_filename;
 
@@ -286,7 +291,7 @@ static void s390_ipl_realize(DeviceState *dev, Error **errp)
      * TODO: there should be a better way to do this.
      */
     qemu_register_reset(resettable_cold_reset_fn, dev);
-    address_space_init(&ipl->as, get_system_memory(), "s390-ipl");
+    address_space_init(&ipl->as, ipl->memory, "s390-ipl");
 }
 
 static void s390_ipl_unrealize(DeviceState *dev)
@@ -302,6 +307,8 @@ static const Property s390_ipl_properties[] = {
     DEFINE_PROP_STRING("cmdline", S390IPLState, cmdline),
     DEFINE_PROP_STRING("firmware", S390IPLState, firmware),
     DEFINE_PROP_BOOL("enforce_bios", S390IPLState, enforce_bios, false),
+    DEFINE_PROP_LINK("memory", S390IPLState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void s390_ipl_set_boot_menu(S390IPLState *ipl)
