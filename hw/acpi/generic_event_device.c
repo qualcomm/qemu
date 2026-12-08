@@ -368,6 +368,8 @@ static const Property acpi_ged_properties[] = {
                      TYPE_PCI_BUS, PCIBus *),
     DEFINE_PROP_BOOL("x-has-hest-addr", AcpiGedState,
                      ghes_state.use_hest_addr, true),
+    DEFINE_PROP_LINK("memory", AcpiGedState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static const VMStateDescription vmstate_memhp_state = {
@@ -509,6 +511,11 @@ static void acpi_ged_realize(DeviceState *dev, Error **errp)
     uint32_t ged_events;
     int i;
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     acpi_memory_hotplug_init(&s->container_memhp, OBJECT(dev),
                              &s->memhp_state, 0);
 
@@ -550,7 +557,7 @@ static void acpi_ged_realize(DeviceState *dev, Error **errp)
         abort();
     }
 
-    address_space_init(&s->ghes_state.as, get_system_memory(), "acpi-ghes");
+    address_space_init(&s->ghes_state.as, s->memory, "acpi-ghes");
 }
 
 static void acpi_ged_unrealize(DeviceState *dev)
