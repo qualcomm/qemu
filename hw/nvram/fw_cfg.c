@@ -1013,6 +1013,8 @@ static void fw_cfg_machine_ready(struct Notifier *n, void *data)
 
 static const Property fw_cfg_properties[] = {
     DEFINE_PROP_BOOL("acpi-mr-restore", FWCfgState, acpi_mr_restore, true),
+    DEFINE_PROP_LINK("dma", FWCfgState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void fw_cfg_common_realize(DeviceState *dev, Error **errp)
@@ -1023,6 +1025,11 @@ static void fw_cfg_common_realize(DeviceState *dev, Error **errp)
 
     if (!fw_cfg_find()) {
         error_setg(errp, "at most one %s device is permitted", TYPE_FW_CFG);
+        return;
+    }
+
+    if (s->dma_enabled && !s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
         return;
     }
 
@@ -1043,7 +1050,7 @@ static void fw_cfg_common_realize(DeviceState *dev, Error **errp)
     qemu_add_machine_init_done_notifier(&s->machine_ready);
 
     if (s->dma_enabled) {
-        address_space_init(&s->dma_as, get_system_memory(), "fw_cfg-dma");
+        address_space_init(&s->dma_as, s->dma_mr, "fw_cfg-dma");
     }
 }
 
@@ -1056,7 +1063,7 @@ static void fw_cfg_common_unrealize(DeviceState *dev)
     }
 }
 
-FWCfgState *fw_cfg_init_io_dma(uint32_t iobase)
+FWCfgState *fw_cfg_init_io_dma(uint32_t iobase, MemoryRegion *dma_mr)
 {
     DeviceState *dev;
     SysBusDevice *sbd;
@@ -1065,6 +1072,7 @@ FWCfgState *fw_cfg_init_io_dma(uint32_t iobase)
     MemoryRegion *iomem = get_system_io();
 
     dev = qdev_new(TYPE_FW_CFG_IO);
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(dma_mr), &error_abort);
 
     object_property_add_child(OBJECT(qdev_get_machine()), TYPE_FW_CFG,
                               OBJECT(dev));
@@ -1088,7 +1096,8 @@ FWCfgState *fw_cfg_init_io_dma(uint32_t iobase)
 
 static FWCfgState *fw_cfg_init_mem_internal(hwaddr ctl_addr,
                                             hwaddr data_addr, uint32_t data_width,
-                                            hwaddr dma_addr)
+                                            hwaddr dma_addr,
+                                            MemoryRegion *dma_mr)
 {
     DeviceState *dev;
     SysBusDevice *sbd;
@@ -1097,7 +1106,10 @@ static FWCfgState *fw_cfg_init_mem_internal(hwaddr ctl_addr,
 
     dev = qdev_new(TYPE_FW_CFG_MEM);
     qdev_prop_set_uint32(dev, "data_width", data_width);
-    if (!dma_requested) {
+    if (dma_requested) {
+        object_property_set_link(OBJECT(dev), "dma", OBJECT(dma_mr),
+                                 &error_abort);
+    } else {
         qdev_prop_set_bit(dev, "dma_enabled", false);
     }
 
@@ -1119,16 +1131,16 @@ static FWCfgState *fw_cfg_init_mem_internal(hwaddr ctl_addr,
     return s;
 }
 
-FWCfgState *fw_cfg_init_mem_dma(hwaddr base_addr)
+FWCfgState *fw_cfg_init_mem_dma(hwaddr base_addr, MemoryRegion *dma_mr)
 {
     return fw_cfg_init_mem_internal(base_addr + 8, base_addr, 8,
-                                    base_addr + 16);
+                                    base_addr + 16, dma_mr);
 }
 
 FWCfgState *fw_cfg_init_mem_nodma(hwaddr ctl_addr, hwaddr data_addr,
                                   unsigned data_width)
 {
-    return fw_cfg_init_mem_internal(ctl_addr, data_addr, data_width, 0);
+    return fw_cfg_init_mem_internal(ctl_addr, data_addr, data_width, 0, NULL);
 }
 
 
