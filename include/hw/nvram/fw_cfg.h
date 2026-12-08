@@ -70,6 +70,7 @@ struct FWCfgState {
     bool dma_enabled;
     dma_addr_t dma_addr;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     MemoryRegion dma_iomem;
 
     /* restore during migration */
@@ -308,6 +309,7 @@ bool fw_cfg_add_file_from_generator(FWCfgState *s,
 /**
  * fw_cfg_init_io_dma:
  * @iobase: x86 port number which is the base of the fw_cfg port range
+ * @dma_mr: the device will do DMA to/from this MemoryRegion
  *
  * Create a fw_cfg device and map it into the specified I/O port range.
  *
@@ -318,7 +320,7 @@ bool fw_cfg_add_file_from_generator(FWCfgState *s,
  *
  * Returns the device object.
  */
-FWCfgState *fw_cfg_init_io_dma(uint32_t iobase);
+FWCfgState *fw_cfg_init_io_dma(uint32_t iobase, MemoryRegion *dma_mr);
 
 /**
  * fw_cfg_init_mem_nodma:
@@ -342,6 +344,7 @@ FWCfgState *fw_cfg_init_mem_nodma(hwaddr ctl_addr, hwaddr data_addr,
 /**
  * fw_cfg_init_mem_dma:
  * @base_addr: address to map the device at
+ * @dma_mr: the device will do DMA to/from this MemoryRegion
  *
  * Create and map a fw_cfg device at the specified base address.
  *
@@ -357,7 +360,7 @@ FWCfgState *fw_cfg_init_mem_nodma(hwaddr ctl_addr, hwaddr data_addr,
  *
  * Returns the device object.
  */
-FWCfgState *fw_cfg_init_mem_dma(hwaddr base_addr);
+FWCfgState *fw_cfg_init_mem_dma(hwaddr base_addr, MemoryRegion *dma_mr);
 
 FWCfgState *fw_cfg_find(void);
 bool fw_cfg_dma_enabled(void *opaque);
