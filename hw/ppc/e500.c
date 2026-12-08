@@ -835,7 +835,7 @@ static DeviceState *ppce500_init_mpic_qemu(PPCE500MachineState *pms,
 }
 
 static DeviceState *ppce500_init_mpic_kvm(const PPCE500MachineClass *pmc,
-                                          Error **errp)
+                                          MemoryRegion *memory, Error **errp)
 {
 #ifdef CONFIG_KVM
     DeviceState *dev;
@@ -843,6 +843,8 @@ static DeviceState *ppce500_init_mpic_kvm(const PPCE500MachineClass *pmc,
 
     dev = qdev_new(TYPE_KVM_OPENPIC);
     qdev_prop_set_uint32(dev, "model", pmc->mpic_version);
+    object_property_set_link(OBJECT(dev), "memory", OBJECT(memory),
+                             &error_abort);
 
     if (!sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), errp)) {
         object_unparent(OBJECT(dev));
@@ -864,6 +866,7 @@ static DeviceState *ppce500_init_mpic_kvm(const PPCE500MachineClass *pmc,
 }
 
 static DeviceState *ppce500_init_mpic(PPCE500MachineState *pms,
+                                      MemoryRegion *sysmem,
                                       MemoryRegion *ccsr,
                                       IrqLines *irqs)
 {
@@ -875,7 +878,7 @@ static DeviceState *ppce500_init_mpic(PPCE500MachineState *pms,
         Error *err = NULL;
 
         if (kvm_kernel_irqchip_allowed()) {
-            dev = ppce500_init_mpic_kvm(pmc, &err);
+            dev = ppce500_init_mpic_kvm(pmc, sysmem, &err);
         }
         if (kvm_kernel_irqchip_required() && !dev) {
             error_reportf_err(err,
@@ -1002,7 +1005,8 @@ void ppce500_init(MachineState *machine)
     memory_region_add_subregion(address_space_mem, pmc->ccsrbar_base,
                                 ccsr_addr_space);
 
-    mpicdev = ppce500_init_mpic(pms, ccsr_addr_space, irqs);
+    mpicdev = ppce500_init_mpic(pms, address_space_mem, ccsr_addr_space,
+                                irqs);
     g_free(irqs);
 
     /* Serial */
