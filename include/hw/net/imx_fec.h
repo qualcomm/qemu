@@ -260,6 +260,7 @@ struct IMXFECState {
     qemu_irq irq[2];
     MemoryRegion iomem;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 
     uint32_t regs[ENET_MAX];
     uint32_t rx_descriptor;

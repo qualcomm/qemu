@@ -582,6 +582,8 @@ static void fsl_imx8mm_realize(DeviceState *dev, Error **errp)
                              &error_abort);
     object_property_set_uint(OBJECT(&s->enet), "tx-ring-num", 3, &error_abort);
     qemu_configure_nic_device(DEVICE(&s->enet), true, NULL);
+    object_property_set_link(OBJECT(&s->enet), "dma",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->enet), errp)) {
         return;
     }
