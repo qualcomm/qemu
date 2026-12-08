@@ -114,6 +114,7 @@ struct OHCISysBusState {
     uint32_t firstport;
     dma_addr_t dma_offset;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 };
 
 extern const VMStateDescription vmstate_ohci_state;

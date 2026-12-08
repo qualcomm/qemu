@@ -456,6 +456,8 @@ static void allwinner_r40_realize(DeviceState *dev, Error **errp)
 
         object_property_set_str(OBJECT(&s->ohci[i]), "masterbus", bus,
                                 &error_fatal);
+        object_property_set_link(OBJECT(&s->ohci[i]), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
         sysbus_realize(SYS_BUS_DEVICE(&s->ohci[i]), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(&s->ohci[i]), 0,
                         allwinner_r40_memmap[i ? AW_R40_DEV_OHCI2

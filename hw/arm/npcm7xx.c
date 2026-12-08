@@ -638,6 +638,8 @@ static void npcm7xx_realize(DeviceState *dev, Error **errp)
     object_property_set_str(OBJECT(&s->ohci), "masterbus", "usb-bus.0",
                             &error_abort);
     object_property_set_uint(OBJECT(&s->ohci), "num-ports", 1, &error_abort);
+    object_property_set_link(OBJECT(&s->ohci), "dma",
+                             OBJECT(get_system_memory()), &error_abort);
     sysbus_realize(SYS_BUS_DEVICE(&s->ohci), &error_abort);
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->ohci), 0, NPCM7XX_OHCI_BA);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->ohci), 0,
