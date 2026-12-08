@@ -155,11 +155,10 @@ static void pnv_phb_realize(DeviceState *dev, Error **errp)
     if (phb->version == 3) {
         object_property_set_link(phb->backend, "chip",
                                  OBJECT(phb->chip), errp);
-        object_property_set_link(phb->backend, "memory", OBJECT(memory),
-                                 errp);
     } else {
         object_property_set_link(phb->backend, "pec", OBJECT(phb->pec), errp);
     }
+    object_property_set_link(phb->backend, "memory", OBJECT(memory), errp);
 
     if (!qdev_realize(DEVICE(phb->backend), NULL, errp)) {
         return;
