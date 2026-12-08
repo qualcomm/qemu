@@ -99,7 +99,7 @@ ssize_t i82596_receive_iov(NetClientState *nc, const struct iovec *iov,
 bool i82596_can_receive(NetClientState *nc);
 void i82596_set_link_status(NetClientState *nc);
 void i82596_poll(NetClientState *nc, bool enable);
-void i82596_common_init(DeviceState *dev, I82596State *s,
+void i82596_common_init(DeviceState *dev, I82596State *s, MemoryRegion *dma_mr,
                         NetClientInfo *info);
 void i82596_common_unrealize(I82596State *s);
 extern const VMStateDescription vmstate_i82596;

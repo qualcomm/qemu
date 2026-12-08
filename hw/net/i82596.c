@@ -2281,7 +2281,8 @@ static void i82596_flush_queue_timer(void *opaque)
     }
 }
 
-void i82596_common_init(DeviceState *dev, I82596State *s, NetClientInfo *info)
+void i82596_common_init(DeviceState *dev, I82596State *s, MemoryRegion *dma_mr,
+                        NetClientInfo *info)
 {
     if (s->conf.macaddr.a[0] == 0) {
         qemu_macaddr_default_if_unset(&s->conf.macaddr);
@@ -2304,7 +2305,7 @@ void i82596_common_init(DeviceState *dev, I82596State *s, NetClientInfo *info)
     }
 
     s->lnkst = 0x8000; /* initial link state: up */
-    address_space_init(&s->dma_as, get_system_memory(), "i82596");
+    address_space_init(&s->dma_as, dma_mr, "i82596");
 }
 
 void i82596_common_unrealize(I82596State *s)
