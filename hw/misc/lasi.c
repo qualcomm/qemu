@@ -10,6 +10,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/units.h"
 #include "qemu/log.h"
 #include "qapi/error.h"
@@ -289,7 +290,12 @@ static void lasi_realize(DeviceState *dev, Error **errp)
 {
     LasiState *s = LASI_CHIP(dev);
 
-    address_space_init(&s->as, get_system_memory(), "lasi");
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
+    address_space_init(&s->as, s->memory, "lasi");
 }
 
 static void lasi_unrealize(DeviceState *dev)
@@ -299,11 +305,17 @@ static void lasi_unrealize(DeviceState *dev)
     address_space_destroy(&s->as);
 }
 
+static const Property lasi_properties[] = {
+    DEFINE_PROP_LINK("memory", LasiState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void lasi_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = lasi_realize;
+    device_class_set_props(dc, lasi_properties);
     dc->unrealize = lasi_unrealize;
     device_class_set_legacy_reset(dc, lasi_reset);
     dc->vmsd = &vmstate_lasi;
