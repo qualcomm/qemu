@@ -127,11 +127,15 @@ static inline void write_control_register_pairs(void)
 
 int main()
 {
+    uint64_t saved_gp_ugp;
+
+    asm volatile("%0 = c11:10" : "=r"(saved_gp_ugp));
     err = 0;
 
     write_control_registers();
     write_control_register_pairs();
 
+    asm volatile("c11:10 = %0" : : "r"(saved_gp_ugp));
     puts(err ? "FAIL" : "PASS");
     return err;
 }
