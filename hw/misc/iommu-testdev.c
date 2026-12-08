@@ -26,6 +26,7 @@ struct IOMMUTestDevState {
     MemoryRegion bar0;
     /* Untranslated view of memory, to check the result of DMA */
     AddressSpace phys_as;
+    MemoryRegion *memory;
     uint64_t dma_vaddr;
     uint64_t dma_paddr;
     uint32_t dma_len;
@@ -272,7 +273,8 @@ static void iommu_testdev_realize(PCIDevice *pdev, Error **errp)
     memory_region_init_io(&s->bar0, OBJECT(pdev), &iommu_testdev_mmio_ops, s,
                           TYPE_IOMMU_TESTDEV ".bar0", BAR0_SIZE);
     pci_register_bar(pdev, 0, PCI_BASE_ADDRESS_SPACE_MEMORY, &s->bar0);
-    address_space_init(&s->phys_as, get_system_memory(), "iommu-testdev-phys");
+    address_space_init(&s->phys_as, s->memory ?: get_system_memory(),
+                       "iommu-testdev-phys");
 }
 
 static void iommu_testdev_exit(PCIDevice *pdev)
@@ -294,10 +296,17 @@ static void iommu_testdev_reset(DeviceState *dev)
     s->dma_attrs_cfg = ITD_ATTRS_SET_SPACE(0, ITD_ATTRS_SPACE_NONSECURE);
 }
 
+static const Property iommu_testdev_properties[] = {
+    DEFINE_PROP_LINK("memory", IOMMUTestDevState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void iommu_testdev_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *pc = PCI_DEVICE_CLASS(klass);
+
+    device_class_set_props(dc, iommu_testdev_properties);
 
     pc->realize = iommu_testdev_realize;
     pc->exit = iommu_testdev_exit;
