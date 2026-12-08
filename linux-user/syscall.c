@@ -4229,7 +4229,12 @@ static inline abi_long do_semtimedop(int semid,
 }
 #endif
 
+#ifdef TARGET_HEXAGON
+/* The kernel ABI uses two 32-bit words after the 36-byte ipc_perm. */
+typedef abi_ullong target_time64_t __attribute__((aligned(4)));
+#else
 #define target_time64_t         abi_ullong
+#endif
 #define target_swap_time64(x)   tswap64(x)
 
 struct target_msqid_ds
