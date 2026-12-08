@@ -97,6 +97,7 @@ struct PVSCSIState {
     PCIDevice parent_obj;
     MemoryRegion io_space;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     SCSIBus bus;
     QEMUBH *completion_worker;
     PVSCSIRequestList pending_queue;
@@ -1236,7 +1237,7 @@ pvscsi_realizefn(PCIDevice *pci_dev, Error **errp)
     /* override default SCSI bus hotplug-handler, with pvscsi's one */
     qbus_set_hotplug_handler(BUS(&s->bus), OBJECT(s));
     pvscsi_reset_state(s);
-    address_space_init(&s->dma_as, get_system_memory(), "pvscsi");
+    address_space_init(&s->dma_as, s->dma_mr ?: get_system_memory(), "pvscsi");
 }
 
 static void
@@ -1329,6 +1330,8 @@ static const VMStateDescription vmstate_pvscsi = {
 
 static const Property pvscsi_properties[] = {
     DEFINE_PROP_UINT8("use_msg", PVSCSIState, use_msg, 1),
+    DEFINE_PROP_LINK("dma", PVSCSIState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void pvscsi_instance_init(Object *obj)
