@@ -176,6 +176,8 @@ static void fsl_imx25_realize(DeviceState *dev, Error **errp)
                              &error_abort);
     qemu_configure_nic_device(DEVICE(&s->fec), true, NULL);
 
+    object_property_set_link(OBJECT(&s->fec), "dma",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->fec), errp)) {
         return;
     }
