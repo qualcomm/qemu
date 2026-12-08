@@ -32,6 +32,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "system/address-spaces.h"
 #include "hw/core/irq.h"
 #include "hw/net/mii.h"
@@ -284,6 +285,7 @@ struct OpenEthState {
     MemoryRegion reg_io;
     MemoryRegion desc_io;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     qemu_irq irq;
 
     Mii mii;
@@ -730,6 +732,11 @@ static void sysbus_open_eth_realize(DeviceState *dev, Error **errp)
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
     OpenEthState *s = OPEN_ETH(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->reg_io, OBJECT(dev), &open_eth_reg_ops, s,
             "open_eth.regs", 0x54);
     sysbus_init_mmio(sbd, &s->reg_io);
@@ -743,7 +750,7 @@ static void sysbus_open_eth_realize(DeviceState *dev, Error **errp)
     s->nic = qemu_new_nic(&net_open_eth_info, &s->conf,
                           object_get_typename(OBJECT(s)), dev->id,
                           &dev->mem_reentrancy_guard, s);
-    address_space_init(&s->dma_as, get_system_memory(), "opencores-eth");
+    address_space_init(&s->dma_as, s->dma_mr, "opencores-eth");
 }
 
 static void sysbus_open_eth_unrealize(DeviceState *dev)
@@ -762,6 +769,8 @@ static void qdev_open_eth_reset(DeviceState *dev)
 
 static const Property open_eth_properties[] = {
     DEFINE_NIC_PROPERTIES(OpenEthState, conf),
+    DEFINE_PROP_LINK("dma", OpenEthState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void open_eth_class_init(ObjectClass *klass, const void *data)
