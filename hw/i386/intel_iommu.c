@@ -4218,6 +4218,8 @@ static const Property vtd_properties[] = {
     DEFINE_PROP_BOOL("svm", IntelIOMMUState, svm, false),
     DEFINE_PROP_BOOL("stale-tm", IntelIOMMUState, stale_tm, false),
     DEFINE_PROP_BOOL("fs1gp", IntelIOMMUState, fs1gp, true),
+    DEFINE_PROP_LINK("memory", IntelIOMMUState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 /* Read IRTE entry with specific index */
@@ -5700,7 +5702,8 @@ static void vtd_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion_overlap(&s->mr_nodmar,
                                         VTD_INTERRUPT_ADDR_FIRST,
                                         &s->mr_ir, 1);
-    address_space_init(&s->sysmem_as, get_system_memory(), "vtd-sysmem");
+    address_space_init(&s->sysmem_as, s->memory ?: get_system_memory(),
+                       "vtd-sysmem");
     /* No corresponding destroy */
     s->iotlb = g_hash_table_new_full(vtd_iotlb_hash, vtd_iotlb_equal,
                                      g_free, g_free);
