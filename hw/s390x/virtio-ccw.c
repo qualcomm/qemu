@@ -813,7 +813,8 @@ static void virtio_ccw_device_realize(VirtioCcwDevice *dev, Error **errp)
         goto out_err;
     }
 
-    address_space_init(&dev->as, get_system_memory(), "virtio-ccw");
+    address_space_init(&dev->as, dev->dma_mr ?: get_system_memory(),
+                       "virtio-ccw");
     return;
 
 out_err:
@@ -1273,6 +1274,11 @@ static void virtio_ccw_busdev_unplug(const HotplugHandler *hotplug_dev,
     virtio_ccw_stop_ioeventfd(_dev);
 }
 
+static const Property virtio_ccw_device_properties[] = {
+    DEFINE_PROP_LINK("dma", VirtioCcwDevice, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void virtio_ccw_device_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
@@ -1283,6 +1289,7 @@ static void virtio_ccw_device_class_init(ObjectClass *klass, const void *data)
     k->unplug = virtio_ccw_busdev_unplug;
     dc->realize = virtio_ccw_busdev_realize;
     dc->unrealize = virtio_ccw_busdev_unrealize;
+    device_class_set_props(dc, virtio_ccw_device_properties);
     resettable_class_set_parent_phases(rc, NULL, virtio_ccw_reset_hold, NULL,
                                        &vdc->parent_phases);
 }
