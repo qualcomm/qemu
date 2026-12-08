@@ -22,6 +22,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "system/address-spaces.h"
 #include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
@@ -59,7 +60,12 @@ static void sysbus_ahci_realize(DeviceState *dev, Error **errp)
 {
     SysbusAHCIState *s = SYSBUS_AHCI(dev);
 
-    address_space_init(&s->dma_as, get_system_memory(), "sysbus-ahci");
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
+    address_space_init(&s->dma_as, s->dma_mr, "sysbus-ahci");
     ahci_realize(&s->ahci, dev, &s->dma_as);
 }
 
@@ -72,6 +78,8 @@ static void sysbus_ahci_unrealize(DeviceState *dev)
 
 static const Property sysbus_ahci_properties[] = {
     DEFINE_PROP_UINT32("num-ports", SysbusAHCIState, ahci.ports, 1),
+    DEFINE_PROP_LINK("dma", SysbusAHCIState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void sysbus_ahci_class_init(ObjectClass *klass, const void *data)

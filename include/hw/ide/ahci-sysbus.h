@@ -18,6 +18,7 @@ struct SysbusAHCIState {
 
     AHCIState ahci;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 };
 
 #define TYPE_ALLWINNER_AHCI "allwinner-ahci"
