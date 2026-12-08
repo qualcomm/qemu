@@ -713,6 +713,8 @@ static void npcm7xx_realize(DeviceState *dev, Error **errp)
         SysBusDevice *sbd = SYS_BUS_DEVICE(&s->gmac[i]);
 
         qemu_configure_nic_device(DEVICE(sbd), false, NULL);
+        object_property_set_link(OBJECT(sbd), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
         /*
          * The device exists regardless of whether it's connected to a QEMU
          * netdev backend. So always instantiate it even if there is no

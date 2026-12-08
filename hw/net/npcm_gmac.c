@@ -22,6 +22,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 
 #include "hw/core/registerfields.h"
 #include "hw/net/mii.h"
@@ -894,6 +896,11 @@ static void npcm_gmac_realize(DeviceState *dev, Error **errp)
     NPCMGMACState *gmac = NPCM_GMAC(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (!gmac->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&gmac->iomem, OBJECT(gmac), &npcm_gmac_ops, gmac,
                           TYPE_NPCM_GMAC, 8 * KiB);
     sysbus_init_mmio(sbd, &gmac->iomem);
@@ -910,7 +917,7 @@ static void npcm_gmac_realize(DeviceState *dev, Error **errp)
                                            (gmac->conf.macaddr.a[3] << 16) + \
                                            (gmac->conf.macaddr.a[4] << 8) + \
                                             gmac->conf.macaddr.a[5];
-    address_space_init(&gmac->dma_as, get_system_memory(), "npcm-gmac");
+    address_space_init(&gmac->dma_as, gmac->dma_mr, "npcm-gmac");
 }
 
 static void npcm_gmac_unrealize(DeviceState *dev)
@@ -933,6 +940,8 @@ static const VMStateDescription vmstate_npcm_gmac = {
 
 static const Property npcm_gmac_properties[] = {
     DEFINE_NIC_PROPERTIES(NPCMGMACState, conf),
+    DEFINE_PROP_LINK("dma", NPCMGMACState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void npcm_gmac_class_init(ObjectClass *klass, const void *data)
