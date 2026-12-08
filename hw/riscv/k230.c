@@ -240,6 +240,8 @@ static void k230_soc_realize(DeviceState *dev, Error **errp)
     /* Decomp gzip */
     qdev_prop_set_uint64(DEVICE(&s->decomp_gzip), "sram-base",
                          memmap[K230_DEV_SRAM].base);
+    object_property_set_link(OBJECT(&s->decomp_gzip), "dma", OBJECT(sys_mem),
+                             &error_abort);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->decomp_gzip), errp)) {
         return;
     }

@@ -69,6 +69,7 @@ struct K230DecompGzipState {
 
     MemoryRegion iomem;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     hwaddr sram_base;
     qemu_irq signal_out[K230_DECOMP_GZIP_NUM_GPIOS_OUT];
     uint32_t decomp_start;
