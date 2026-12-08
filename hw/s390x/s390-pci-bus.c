@@ -950,9 +950,14 @@ static void s390_pcihost_realize(DeviceState *dev, Error **errp)
     PCIHostState *phb = PCI_HOST_BRIDGE(dev);
     S390pciState *s = S390_PCI_HOST_BRIDGE(dev);
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     trace_s390_pcihost("realize");
 
-    address_space_init(&s->sysmem_as, get_system_memory(), "s390-pci-sysmem");
+    address_space_init(&s->sysmem_as, s->memory, "s390-pci-sysmem");
 
     b = pci_register_root_bus(dev, NULL, s390_pci_set_irq, s390_pci_map_irq,
                               NULL, get_system_memory(), get_system_io(), 0,
@@ -1663,6 +1668,8 @@ static const VMStateDescription s390_pcihost_vmstate = {
 static const Property phb_props[] = {
     DEFINE_PROP_BOOL("x-zpci-migr-enabled", S390pciState,
                      zpci_migr_enabled, true),
+    DEFINE_PROP_LINK("memory", S390pciState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void s390_pcihost_class_init(ObjectClass *klass, const void *data)

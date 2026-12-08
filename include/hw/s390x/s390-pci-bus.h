@@ -388,6 +388,7 @@ struct S390pciState {
     PCIHostState parent_obj;
     /* untranslated view of system memory, also translation target */
     AddressSpace sysmem_as;
+    MemoryRegion *memory;
     uint32_t next_idx;
     int bus_no;
     S390PCIBus *bus;
