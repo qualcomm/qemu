@@ -461,6 +461,11 @@ static void elroy_pcihost_realize(DeviceState *dev, Error **errp)
     Object *obj = OBJECT(s);
     g_autofree char *elroy_mmio_name = NULL;
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     /* Elroy config access from CPU.  */
     memory_region_init_io(&s->this_mem, obj, &elroy_chip_ops,
                           s, dev->id, 0x2000);
@@ -492,7 +497,7 @@ static void elroy_pcihost_realize(DeviceState *dev, Error **errp)
     sysbus_init_mmio(sbd, &s->this_mem);
 
     qdev_init_gpio_in(dev, elroy_set_irq, ELROY_IRQS);
-    address_space_init(&s->irq_as, get_system_memory(), "elroy-irq");
+    address_space_init(&s->irq_as, s->memory, "elroy-irq");
 }
 
 static void elroy_pcihost_unrealize(DeviceState *dev)
@@ -522,12 +527,18 @@ static const VMStateDescription vmstate_elroy = {
     }
 };
 
+static const Property elroy_pcihost_properties[] = {
+    DEFINE_PROP_LINK("memory", ElroyState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void elroy_pcihost_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     device_class_set_legacy_reset(dc, elroy_reset);
     dc->realize = elroy_pcihost_realize;
+    device_class_set_props(dc, elroy_pcihost_properties);
     dc->unrealize = elroy_pcihost_unrealize;
     dc->vmsd = &vmstate_elroy;
     dc->user_creatable = false;
@@ -548,12 +559,14 @@ static void elroy_register_types(void)
 type_init(elroy_register_types)
 
 
-static ElroyState *elroy_init(int num)
+static ElroyState *elroy_init(int num, MemoryRegion *memory)
 {
     DeviceState *dev;
 
     dev = qdev_new(TYPE_ELROY_PCI_HOST_BRIDGE);
     dev->id = g_strdup_printf("elroy%d", num);
+    object_property_set_link(OBJECT(dev), "memory", OBJECT(memory),
+                             &error_abort);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 
     return ELROY_PCI_HOST_BRIDGE(dev);
@@ -1054,7 +1067,7 @@ static void astro_realize(DeviceState *obj, Error **errp)
         addr_offset = astro_elroy_hpa_offset(s, i);
         rope = astro_elroy_rope_nr(s, i);
 
-        elroy = elroy_init(i);
+        elroy = elroy_init(i, get_system_memory());
         s->elroy[i] = elroy;
         elroy->hpa = ASTRO_HPA + addr_offset;
         elroy->pci_bus_num = i;
