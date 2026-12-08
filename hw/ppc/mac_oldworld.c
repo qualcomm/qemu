@@ -231,6 +231,8 @@ static void ppc_heathrow_init(MachineState *machine)
     /* MacIO */
     macio = OBJECT(pci_new(PCI_DEVFN(16, 0), TYPE_OLDWORLD_MACIO));
     qdev_prop_set_uint64(DEVICE(macio), "frequency", tbfreq);
+    object_property_set_link(macio, "dma", OBJECT(get_system_memory()),
+                             &error_abort);
 
     dev = DEVICE(object_resolve_path_component(macio, "escc"));
     qdev_prop_set_chr(dev, "chrA", serial_hd(0));
