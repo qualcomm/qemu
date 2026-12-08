@@ -289,6 +289,8 @@ static DeviceState *create_acpi_ged(DeviceState *pch_pic,
 
     dev = qdev_new(TYPE_ACPI_GED);
     qdev_prop_set_uint32(dev, "ged-event", event);
+    object_property_set_link(OBJECT(dev), "memory", OBJECT(get_system_memory()),
+                             &error_abort);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 
     /* ged event */
