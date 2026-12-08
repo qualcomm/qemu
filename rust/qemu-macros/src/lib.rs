@@ -287,6 +287,7 @@ fn derive_device_or_error(input: DeriveInput) -> Result<proc_macro2::TokenStream
             ::hwcore::bindings::Property {
                 name: ::std::ffi::CStr::as_ptr(#prop_name),
                 info: #qdev_prop,
+                link_type: <#field_ty as ::hwcore::QDevProp>::LINK_TYPE,
                 offset: ::core::mem::offset_of!(#name, #field_name) as isize,
                 bitnr: #bitval,
                 set_default: #set_default,

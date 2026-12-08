@@ -120,6 +120,7 @@ fn test_derive_device() {
                     ::hwcore::bindings::Property {
                         name: ::std::ffi::CStr::as_ptr(c"migrate_clock"),
                         info: <bool as ::hwcore::QDevProp>::BASE_INFO,
+                        link_type: <bool as ::hwcore::QDevProp>::LINK_TYPE,
                         offset: ::core::mem::offset_of!(DummyState, migrate_clock) as isize,
                         bitnr: 0,
                         set_default: true,
@@ -148,6 +149,7 @@ fn test_derive_device() {
                     ::hwcore::bindings::Property {
                         name: ::std::ffi::CStr::as_ptr(c"migrate-clk"),
                         info: <bool as ::hwcore::QDevProp>::BASE_INFO,
+                        link_type: <bool as ::hwcore::QDevProp>::LINK_TYPE,
                         offset: ::core::mem::offset_of!(DummyState, migrate_clock) as isize,
                         bitnr: 0,
                         set_default: true,
@@ -178,6 +180,7 @@ fn test_derive_device() {
                     ::hwcore::bindings::Property {
                         name: ::std::ffi::CStr::as_ptr(c"flags"),
                         info: <u32 as ::hwcore::QDevProp>::BIT_INFO,
+                        link_type: <u32 as ::hwcore::QDevProp>::LINK_TYPE,
                         offset: ::core::mem::offset_of!(DummyState, flags) as isize,
                         bitnr : {
                             const { assert!(3 >= 0 && 3 < u32::BITS as _ , "bit number exceeds type bits range"); }
@@ -209,6 +212,7 @@ fn test_derive_device() {
                     ::hwcore::bindings::Property {
                         name: ::std::ffi::CStr::as_ptr(c"flags"),
                         info: <u32 as ::hwcore::QDevProp>::BIT_INFO,
+                        link_type: <u32 as ::hwcore::QDevProp>::LINK_TYPE,
                         offset: ::core::mem::offset_of!(DummyState, flags) as isize,
                         bitnr : {
                             const { assert!(3 >= 0 && 3 < u32::BITS as _ , "bit number exceeds type bits range"); }
@@ -240,6 +244,7 @@ fn test_derive_device() {
                     ::hwcore::bindings::Property {
                         name: ::std::ffi::CStr::as_ptr(c"msi"),
                         info: <u64 as ::hwcore::QDevProp>::BIT_INFO,
+                        link_type: <u64 as ::hwcore::QDevProp>::LINK_TYPE,
                         offset: ::core::mem::offset_of!(DummyState, flags) as isize,
                         bitnr : {
                             const { assert!(3 >= 0 && 3 < u64::BITS as _ , "bit number exceeds type bits range"); }
