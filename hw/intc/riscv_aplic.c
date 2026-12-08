@@ -954,6 +954,11 @@ static void riscv_aplic_realize(DeviceState *dev, Error **errp)
     uint32_t i;
     RISCVAPLICState *aplic = RISCV_APLIC(dev);
 
+    if (!aplic->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     if (aplic->num_harts >= APLIC_MAX_IDC) {
         error_setg(errp, "num-harts must be less than %d", (int)APLIC_MAX_IDC);
         return;
@@ -1034,7 +1039,7 @@ static void riscv_aplic_realize(DeviceState *dev, Error **errp)
     }
 
     msi_nonbroken = true;
-    address_space_init(&aplic->msi_as, get_system_memory(), "riscv-aplic-msi");
+    address_space_init(&aplic->msi_as, aplic->memory, "riscv-aplic-msi");
 }
 
 static void riscv_aplic_unrealize(DeviceState *dev)
@@ -1052,6 +1057,8 @@ static const Property riscv_aplic_properties[] = {
     DEFINE_PROP_UINT32("num-irqs", RISCVAPLICState, num_irqs, 0),
     DEFINE_PROP_BOOL("msimode", RISCVAPLICState, msimode, 0),
     DEFINE_PROP_BOOL("mmode", RISCVAPLICState, mmode, 0),
+    DEFINE_PROP_LINK("memory", RISCVAPLICState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static bool riscv_aplic_state_needed(void *opaque)
@@ -1146,7 +1153,7 @@ void riscv_aplic_add_child(DeviceState *parent, DeviceState *child)
 /*
  * Create APLIC device.
  */
-DeviceState *riscv_aplic_create(MemoryRegion *container,
+DeviceState *riscv_aplic_create(MemoryRegion *container, MemoryRegion *memory,
     hwaddr addr, hwaddr size, uint32_t hartid_base, uint32_t num_harts,
     uint32_t num_sources, uint32_t iprio_bits, bool msimode, bool mmode,
     DeviceState *parent)
@@ -1161,6 +1168,8 @@ DeviceState *riscv_aplic_create(MemoryRegion *container,
     qdev_prop_set_uint32(dev, "num-irqs", num_sources + 1);
     qdev_prop_set_bit(dev, "msimode", msimode);
     qdev_prop_set_bit(dev, "mmode", mmode);
+    object_property_set_link(OBJECT(dev), "memory", OBJECT(memory),
+                             &error_abort);
 
     if (parent) {
         riscv_aplic_add_child(parent, dev);
