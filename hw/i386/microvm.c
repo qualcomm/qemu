@@ -175,9 +175,9 @@ static void microvm_devices_init(MicrovmMachineState *mms)
                           &error_abort);
     isa_bus_register_input_irqs(isa_bus, x86ms->gsi);
 
-    ioapic_init_gsi(gsi_state, OBJECT(mms));
+    ioapic_init_gsi(gsi_state, OBJECT(mms), get_system_memory());
     if (ioapics > 1) {
-        x86ms->ioapic2 = ioapic_init_secondary(gsi_state);
+        x86ms->ioapic2 = ioapic_init_secondary(gsi_state, get_system_memory());
     }
 
     if (kvm_enabled()) {
