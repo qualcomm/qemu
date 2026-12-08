@@ -33,6 +33,7 @@
 #include "hw/i386/apic-msidef.h"
 #include "exec/cpu-common.h"
 #include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "qom/object.h"
 
 #define SYNC_FROM_VAPIC                 0x1
@@ -1124,6 +1125,11 @@ static void apic_realize(DeviceState *dev, Error **errp)
 {
     APICCommonState *s = APIC(dev);
 
+    if (!s->vapic_memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     if (kvm_enabled()) {
         warn_report("Userspace local APIC is deprecated for KVM.");
         warn_report("Do not use kernel-irqchip except for the -M isapc machine type.");
@@ -1152,7 +1158,7 @@ static void apic_realize(DeviceState *dev, Error **errp)
     local_apics[s->initial_apic_id] = s;
 
     msi_nonbroken = true;
-    address_space_init(&s->vapic_as, get_system_memory(), "apic-vapic");
+    address_space_init(&s->vapic_as, s->vapic_memory, "apic-vapic");
 }
 
 static void apic_unrealize(DeviceState *dev)
@@ -1164,9 +1170,17 @@ static void apic_unrealize(DeviceState *dev)
     address_space_destroy(&s->vapic_as);
 }
 
+static const Property apic_properties[] = {
+    DEFINE_PROP_LINK("memory", APICCommonState, vapic_memory,
+                     TYPE_MEMORY_REGION, MemoryRegion *),
+};
+
 static void apic_class_init(ObjectClass *klass, const void *data)
 {
+    DeviceClass *dc = DEVICE_CLASS(klass);
     APICCommonClass *k = APIC_COMMON_CLASS(klass);
+
+    device_class_set_props(dc, apic_properties);
 
     k->realize = apic_realize;
     k->unrealize = apic_unrealize;
