@@ -155,6 +155,8 @@ static void xtfpga_net_init(MemoryRegion *address_space,
     }
 
     s = SYS_BUS_DEVICE(dev);
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(address_space),
+                             &error_abort);
     sysbus_realize_and_unref(s, &error_fatal);
     sysbus_connect_irq(s, 0, irq);
     memory_region_add_subregion(address_space, base,
