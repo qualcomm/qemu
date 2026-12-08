@@ -7,6 +7,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/module.h"
 #include "qemu/log.h"
 #include "qemu/error-report.h"
@@ -1110,6 +1111,11 @@ static void bcm2838_genet_realize(DeviceState *dev, Error **errp)
     BCM2838GenetState *s = BCM2838_GENET(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     /* Controller registers */
     memory_region_init_io(&s->regs_mr, OBJECT(s), &bcm2838_genet_ops, s,
                           "bcm2838_genet_regs", sizeof(s->regs));
@@ -1130,7 +1136,14 @@ static void bcm2838_genet_realize(DeviceState *dev, Error **errp)
     sysbus_init_irq(sbd, &s->irq_prio);
 
     /* DMA space */
-    address_space_init(&s->dma_as, get_system_memory(), "bcm2838_genet_dma");
+    address_space_init(&s->dma_as, s->dma_mr, "bcm2838_genet_dma");
+}
+
+static void bcm2838_genet_unrealize(DeviceState *dev)
+{
+    BCM2838GenetState *s = BCM2838_GENET(dev);
+
+    address_space_destroy(&s->dma_as);
 }
 
 static void bcm2838_genet_phy_reset(BCM2838GenetState *s)
@@ -1180,6 +1193,8 @@ static void bcm2838_genet_reset(Object *obj, ResetType type)
 
 static const Property genet_properties[] = {
     DEFINE_NIC_PROPERTIES(BCM2838GenetState, nic_conf),
+    DEFINE_PROP_LINK("dma", BCM2838GenetState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static const VMStateDescription vmstate_bcm2838_genet = {
@@ -1210,6 +1225,7 @@ static void bcm2838_genet_class_init(ObjectClass *class, const void *data)
     ResettableClass *rc = RESETTABLE_CLASS(class);
 
     dc->realize = bcm2838_genet_realize;
+    dc->unrealize = bcm2838_genet_unrealize;
     dc->vmsd = &vmstate_bcm2838_genet;
     resettable_class_set_parent_phases(rc, NULL, bcm2838_genet_reset, NULL,
                                        &unused_parent_phases);

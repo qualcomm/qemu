@@ -250,6 +250,8 @@ static void bcm2838_peripherals_realize(DeviceState *dev, Error **errp)
                                 &s->pcie_mmio_alias);
 
     /* Gigabit Ethernet */
+    object_property_set_link(OBJECT(&s->genet), "dma",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->genet), errp)) {
         return;
     }

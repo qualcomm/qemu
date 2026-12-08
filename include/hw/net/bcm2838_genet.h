@@ -408,6 +408,7 @@ struct BCM2838GenetState {
 
     MemoryRegion regs_mr;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 
     /*
      * The register blocks are named structs that contain nothing but
