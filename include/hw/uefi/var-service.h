@@ -50,6 +50,7 @@ struct uefi_var_policy {
 struct uefi_vars_state {
     MemoryRegion                      mr;
     AddressSpace                      dma_as;
+    MemoryRegion                      *dma_mr;
     uint16_t                          sts;
     uint32_t                          buf_size;
     uint32_t                          buf_addr_lo;
