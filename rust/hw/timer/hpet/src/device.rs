@@ -616,6 +616,9 @@ pub struct HPETState {
     iomem: MemoryRegion,
     /// Address space used to deliver FSB interrupts.
     as_: AddressSpace,
+    /// Memory region on top of which `as_` is created.
+    #[property(rename = "memory")]
+    memory: MemoryRegionLink,
     regs: Migratable<BqlRefCell<HPETRegisters>>,
 
     // Internal state
@@ -775,6 +778,7 @@ impl HPETState {
         // rely on this without explicit initialization.
         // SAFETY: the address space is initialized at realize time.
         uninit_field_mut!(*this, as_).write(unsafe { AddressSpace::uninit() });
+        uninit_field_mut!(*this, memory).write(Default::default());
         uninit_field_mut!(*this, regs).write(Default::default());
         uninit_field_mut!(*this, hpet_offset_migration).write(Default::default());
         // Set null_mut for now and post_init() will fill it.
@@ -795,6 +799,8 @@ impl HPETState {
     }
 
     fn realize(&self) -> util::Result<()> {
+        let memory = self.memory.get();
+        ensure!(memory.is_some(), "'memory' link not set");
         ensure!(
             (HPET_MIN_TIMERS..=HPET_MAX_TIMERS).contains(&self.num_timers),
             "hpet.num_timers must be between {HPET_MIN_TIMERS} and {HPET_MAX_TIMERS}"
@@ -819,7 +825,7 @@ impl HPETState {
         // SAFETY: the address space is initialized only once, and stays
         // in the device state until unrealize.
         unsafe {
-            self.as_.init_system_memory(c"hpet");
+            self.as_.init(memory.unwrap(), c"hpet");
         }
         Ok(())
     }
