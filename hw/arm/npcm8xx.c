@@ -696,6 +696,8 @@ static void npcm8xx_realize(DeviceState *dev, Error **errp)
 
         /* This is used to make sure that the NIC can create the device */
         qemu_configure_nic_device(DEVICE(sbd), false, NULL);
+        object_property_set_link(OBJECT(sbd), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
 
         /*
          * The device exists regardless of whether it's connected to a QEMU
