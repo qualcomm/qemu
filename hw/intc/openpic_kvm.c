@@ -47,6 +47,7 @@ struct KVMOpenPICState {
     MemoryRegion mem;
     MemoryListener mem_listener;
     AddressSpace mem_listener_as;
+    MemoryRegion *memory;
     uint32_t fd;
     uint32_t model;
     hwaddr mapped;
@@ -283,6 +284,11 @@ static void kvm_openpic_realize(DeviceState *dev, Error **errp)
     KVMState *s = kvm_state;
     int i;
 
+    if (!opp->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     if (!kvm_check_extension(s, KVM_CAP_DEVICE_CTRL)) {
         error_setg(errp, "Kernel is lacking Device Control API");
         return;
@@ -296,7 +302,7 @@ static void kvm_openpic_realize(DeviceState *dev, Error **errp)
     opp->mem_listener.region_add = kvm_openpic_region_add;
     opp->mem_listener.region_del = kvm_openpic_region_del;
     opp->mem_listener.name = "openpic-kvm";
-    address_space_init(&opp->mem_listener_as, get_system_memory(),
+    address_space_init(&opp->mem_listener_as, opp->memory,
                        "openpic-kvm");
     memory_listener_register(&opp->mem_listener, &opp->mem_listener_as);
     opp->vmfd_change_notifier.notify =
@@ -339,6 +345,8 @@ int kvm_openpic_connect_vcpu(DeviceState *d, CPUState *cs)
 static const Property kvm_openpic_properties[] = {
     DEFINE_PROP_UINT32("model", KVMOpenPICState, model,
                        OPENPIC_MODEL_FSL_MPIC_20),
+    DEFINE_PROP_LINK("memory", KVMOpenPICState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void kvm_openpic_class_init(ObjectClass *oc, const void *data)
