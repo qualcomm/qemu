@@ -2704,6 +2704,11 @@ static void riscv_iommu_realize(DeviceState *dev, Error **errp)
 {
     RISCVIOMMUState *s = RISCV_IOMMU(dev);
 
+    if (!s->sysmem) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     /* Report QEMU target physical address space limits. */
     s->cap = set_field(s->cap, RISCV_IOMMU_CAP_PAS, s->pas_bits);
 
@@ -2795,8 +2800,7 @@ static void riscv_iommu_realize(DeviceState *dev, Error **errp)
     }
 
     /* Untranslated view of system memory. */
-    address_space_init(&s->sysmem_as, get_system_memory(),
-        "riscv-iommu-sysmem");
+    address_space_init(&s->sysmem_as, s->sysmem, "riscv-iommu-sysmem");
 
     /* Memory region for downstream access, if specified. */
     if (s->target_mr) {
@@ -2882,6 +2886,8 @@ static const Property riscv_iommu_properties[] = {
     DEFINE_PROP_BOOL("s-stage", RISCVIOMMUState, enable_s_stage, TRUE),
     DEFINE_PROP_BOOL("g-stage", RISCVIOMMUState, enable_g_stage, TRUE),
     DEFINE_PROP_LINK("downstream-mr", RISCVIOMMUState, target_mr,
+        TYPE_MEMORY_REGION, MemoryRegion *),
+    DEFINE_PROP_LINK("memory", RISCVIOMMUState, sysmem,
         TYPE_MEMORY_REGION, MemoryRegion *),
     DEFINE_PROP_UINT8("hpm-counters", RISCVIOMMUState, hpm_cntrs,
                       RISCV_IOMMU_IOCOUNT_NUM),

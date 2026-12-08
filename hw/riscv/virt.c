@@ -961,7 +961,8 @@ static void virt_machine_init(MachineState *machine)
     }
 
     if (virt_is_iommu_sys_enabled(s)) {
-        riscv_create_iommu_sys(mmio_irqchip, s->memmap[VIRT_IOMMU_SYS].base,
+        riscv_create_iommu_sys(mmio_irqchip, system_memory,
+                               s->memmap[VIRT_IOMMU_SYS].base,
                                IOMMU_SYS_IRQ, riscv_is_32bit(&s->soc[0]));
     }
 

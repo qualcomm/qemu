@@ -65,6 +65,7 @@ struct RISCVIOMMUState {
     AddressSpace *target_as;
     /* Untranslated view of system memory */
     AddressSpace sysmem_as;
+    MemoryRegion *sysmem;
     MemoryRegion *target_mr;
 
     /* MSI / MRIF access trap */
@@ -108,6 +109,7 @@ void riscv_iommu_reset(RISCVIOMMUState *s);
 void riscv_iommu_notify(RISCVIOMMUState *s, int vec_type);
 void riscv_iommu_fault(RISCVIOMMUState *s, struct riscv_iommu_fq_record *ev);
 DeviceState *riscv_create_iommu_sys(DeviceState *mmio_irqchip,
+                                    MemoryRegion *sysmem,
                                     hwaddr addr, int base_irq,
                                     bool is_32_bit);
 

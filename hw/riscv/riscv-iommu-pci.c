@@ -27,6 +27,7 @@
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "qemu/host-utils.h"
+#include "system/address-spaces.h"
 #include "qom/object.h"
 
 #include "cpu_bits.h"
@@ -94,6 +95,11 @@ static void riscv_iommu_pci_realize(PCIDevice *dev, Error **errp)
     /* Set device id for trace / debug */
     DEVICE(iommu)->id = g_strdup_printf("%02x:%02x.%01x",
         pci_dev_bus_num(dev), PCI_SLOT(dev->devfn), PCI_FUNC(dev->devfn));
+    /* Device is user creatable: default to system memory */
+    if (!iommu->sysmem) {
+        object_property_set_link(OBJECT(iommu), "memory",
+                                 OBJECT(get_system_memory()), &error_abort);
+    }
     qdev_realize(DEVICE(iommu), NULL, errp);
 
     memory_region_init(&s->bar0, OBJECT(s), "riscv-iommu-bar0",
