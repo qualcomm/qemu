@@ -93,6 +93,7 @@ struct eTSEC {
 
     MemoryRegion  io_area;
     AddressSpace  dma_as;
+    MemoryRegion *dma_mr;
 
     eTSEC_Register regs[ETSEC_REG_NUMBER];
 

@@ -400,7 +400,8 @@ static void etsec_realize(DeviceState *dev, Error **errp)
     ptimer_transaction_begin(etsec->ptimer);
     ptimer_set_freq(etsec->ptimer, 100);
     ptimer_transaction_commit(etsec->ptimer);
-    address_space_init(&etsec->dma_as, get_system_memory(), "fsl-etsec");
+    address_space_init(&etsec->dma_as, etsec->dma_mr ?: get_system_memory(),
+                       "fsl-etsec");
 }
 
 static void etsec_unrealize(DeviceState *dev)
@@ -426,6 +427,8 @@ static void etsec_instance_init(Object *obj)
 
 static const Property etsec_properties[] = {
     DEFINE_NIC_PROPERTIES(eTSEC, conf),
+    DEFINE_PROP_LINK("dma", eTSEC, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void etsec_class_init(ObjectClass *klass, const void *data)
