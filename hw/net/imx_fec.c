@@ -22,6 +22,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "hw/core/irq.h"
 #include "hw/net/imx_fec.h"
 #include "hw/core/qdev-properties.h"
@@ -1203,6 +1204,11 @@ static void imx_eth_realize(DeviceState *dev, Error **errp)
     IMXFECState *s = IMX_FEC(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->iomem, OBJECT(dev), &imx_eth_ops, s,
                           TYPE_IMX_FEC, FSL_IMX25_FEC_SIZE);
     sysbus_init_mmio(sbd, &s->iomem);
@@ -1223,7 +1229,7 @@ static void imx_eth_realize(DeviceState *dev, Error **errp)
                           dev->id, &dev->mem_reentrancy_guard, s);
 
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
-    address_space_init(&s->dma_as, get_system_memory(), "imx-fec");
+    address_space_init(&s->dma_as, s->dma_mr, "imx-fec");
 }
 
 static void imx_eth_unrealize(DeviceState *dev)
@@ -1240,6 +1246,8 @@ static const Property imx_eth_properties[] = {
     DEFINE_PROP_BOOL("phy-connected", IMXFECState, phy_connected, true),
     DEFINE_PROP_LINK("phy-consumer", IMXFECState, phy_consumer, TYPE_IMX_FEC,
                      IMXFECState *),
+    DEFINE_PROP_LINK("dma", IMXFECState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void imx_eth_class_init(ObjectClass *klass, const void *data)
