@@ -459,6 +459,11 @@ static void ioapic_realize(DeviceState *dev, Error **errp)
 {
     IOAPICCommonState *s = IOAPIC_COMMON(dev);
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     if (s->version != 0x11 && s->version != 0x20) {
         error_setg(errp, "IOAPIC only supports version 0x11 or 0x20 "
                    "(default: 0x%x).", IOAPIC_VER_DEF);
@@ -473,7 +478,7 @@ static void ioapic_realize(DeviceState *dev, Error **errp)
 
     qdev_init_gpio_in(dev, ioapic_set_irq, IOAPIC_NUM_PINS);
 
-    address_space_init(&s->msi_as, get_system_memory(), "ioapic-msi");
+    address_space_init(&s->msi_as, s->memory, "ioapic-msi");
     ioapics[ioapic_no] = s;
     s->machine_done.notify = ioapic_machine_done_notify;
     qemu_add_machine_init_done_notifier(&s->machine_done);
@@ -489,6 +494,8 @@ static void ioapic_unrealize(DeviceState *dev)
 
 static const Property ioapic_properties[] = {
     DEFINE_PROP_UINT8("version", IOAPICCommonState, version, IOAPIC_VER_DEF),
+    DEFINE_PROP_LINK("memory", IOAPICCommonState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void ioapic_class_init(ObjectClass *klass, const void *data)
