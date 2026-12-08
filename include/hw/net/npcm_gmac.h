@@ -160,6 +160,7 @@ typedef struct NPCMGMACState {
 
     MemoryRegion iomem;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     qemu_irq irq;
 
     NICState *nic;
