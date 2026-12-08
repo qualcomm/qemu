@@ -8,6 +8,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties-system.h"
 #include "hw/core/sysbus.h"
@@ -206,6 +208,11 @@ static void goldfish_tty_realize(DeviceState *dev, Error **errp)
 {
     GoldfishTTYState *s = GOLDFISH_TTY(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     trace_goldfish_tty_realize(s);
 
     fifo8_create(&s->rx_fifo, GOLFISH_TTY_BUFFER_SIZE);
@@ -218,7 +225,7 @@ static void goldfish_tty_realize(DeviceState *dev, Error **errp)
                                  s, NULL, true);
     }
 
-    address_space_init(&s->dma_as, get_system_memory(), "goldfish-tty");
+    address_space_init(&s->dma_as, s->dma_mr, "goldfish-tty");
 }
 
 static void goldfish_tty_unrealize(DeviceState *dev)
@@ -246,6 +253,8 @@ static const VMStateDescription vmstate_goldfish_tty = {
 
 static const Property goldfish_tty_properties[] = {
     DEFINE_PROP_CHR("chardev", GoldfishTTYState, chr),
+    DEFINE_PROP_LINK("dma", GoldfishTTYState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void goldfish_tty_instance_init(Object *obj)
