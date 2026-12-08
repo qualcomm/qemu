@@ -368,8 +368,8 @@ static void hex_board_load_initrd(MachineState *ms, hwaddr ram_end,
 void hex_board_check_initrd(MachineState *ms, bool firmware)
 {
     if (ms->initrd_filename && !(ms->kernel_filename && firmware)) {
-        error_report("-initrd needs both -kernel and the H2 loadlinux "
-                     "firmware given with -bios");
+        error_report("-initrd needs both -kernel and a Hexagon VM host: "
+                     "firmware given with -bios, or hvm=on");
         exit(1);
     }
 }

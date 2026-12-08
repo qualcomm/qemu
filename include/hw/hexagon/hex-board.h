@@ -103,8 +103,8 @@ uint64_t hex_board_load_vm_guest(MachineState *ms, const char *firmware,
                                  hwaddr *fdt_addr);
 
 /*
- * Reject -initrd unless the guest boots through firmware, which is when
- * @firmware is set and -kernel is given.
+ * Reject -initrd unless the guest has a Hexagon VM host, which is when
+ * @firmware is set, or QEMU is the host, and -kernel is given.
  */
 void hex_board_check_initrd(MachineState *ms, bool firmware);
 

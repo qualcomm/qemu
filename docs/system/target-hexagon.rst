@@ -109,8 +109,8 @@ The firmware is built from the ``roms/hexagon-hypervisor`` submodule, see
 :ref:`Hexagon-Booter`.  See ``Documentation/arch/hexagon/qemu-boot.rst`` in
 the Linux source tree for kernel build instructions.
 
-The kernel and ``-dtb`` are independent of the firmware, so each can be
-replaced on its own.  The physical addresses of a Linux ``vmlinux``
+The kernel, ``-dtb`` and ``-initrd`` are independent of the firmware, so each
+can be replaced on its own.  The physical addresses of a Linux ``vmlinux``
 are offsets from the start of its RAM, and the kernel works out where it runs
 for itself, so ``virt`` loads it at ``0xa0000000``: that address is added to
 them.  A kernel that is not an ELF is a flat image, such as the output of

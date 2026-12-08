@@ -223,7 +223,7 @@ static void virt_init(MachineState *ms)
             exit(1);
         }
     }
-    hex_board_check_initrd(ms, firmware);
+    hex_board_check_initrd(ms, firmware || hms->hvm_enabled);
     vm_guest = ms->kernel_filename && firmware;
     linux_guest = vm_guest || (ms->kernel_filename && hms->hvm_enabled);
 
