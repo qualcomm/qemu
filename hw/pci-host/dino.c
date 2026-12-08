@@ -415,6 +415,11 @@ static void dino_pcihost_realize(DeviceState *dev, Error **errp)
     DinoState *s = DINO_PCI_HOST_BRIDGE(dev);
     PCIHostState *phb = PCI_HOST_BRIDGE(dev);
 
+    if (!s->memory_as) {
+        error_setg(errp, "'memory-as' link not set");
+        return;
+    }
+
     /* Dino PCI access from main memory.  */
     memory_region_init_io(&s->this_mem, OBJECT(s), &dino_chip_ops,
                           s, "dino", 4096);
@@ -476,7 +481,7 @@ static void dino_pcihost_realize(DeviceState *dev, Error **errp)
                                 &s->bm_cpu_alias);
 
     address_space_init(&s->bm_as, &s->bm, "pci-bm");
-    address_space_init(&s->irq_as, get_system_memory(), "dino-irq");
+    address_space_init(&s->irq_as, s->memory_as, "dino-irq");
 }
 
 static void dino_pcihost_unrealize(DeviceState *dev)
