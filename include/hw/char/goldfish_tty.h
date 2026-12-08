@@ -24,6 +24,7 @@ struct GoldfishTTYState {
 
     MemoryRegion iomem;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     qemu_irq irq;
     CharFrontend chr;
 
