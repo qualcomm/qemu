@@ -41,6 +41,7 @@ typedef struct HvSynDbg {
     bool has_data_pending;
     uint64_t pending_page_gpa;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 } HvSynDbg;
 
 #define HVSYNDBG(obj) OBJECT_CHECK(HvSynDbg, (obj), TYPE_HV_SYNDBG)
@@ -358,7 +359,8 @@ static void hv_syndbg_realize(DeviceState *dev, Error **errp)
 
     syndbg->pending_page_gpa = 0;
     syndbg->has_data_pending = false;
-    address_space_init(&syndbg->dma_as, get_system_memory(), TYPE_HV_SYNDBG);
+    address_space_init(&syndbg->dma_as, syndbg->dma_mr ?: get_system_memory(),
+                       TYPE_HV_SYNDBG);
     hyperv_set_syndbg_handler(hv_syndbg_handler, syndbg);
     qemu_set_fd_handler(syndbg->socket, hv_syndbg_recv_event, NULL, syndbg);
 }
@@ -383,6 +385,8 @@ static const Property hv_syndbg_properties[] = {
     DEFINE_PROP_STRING("host_ip", HvSynDbg, host_ip),
     DEFINE_PROP_UINT16("host_port", HvSynDbg, host_port, 50000),
     DEFINE_PROP_BOOL("use_hcalls", HvSynDbg, use_hcalls, false),
+    DEFINE_PROP_LINK("dma", HvSynDbg, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void hv_syndbg_class_init(ObjectClass *klass, const void *data)
