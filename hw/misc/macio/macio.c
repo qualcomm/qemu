@@ -24,6 +24,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "system/address-spaces.h"
 #include "qapi/error.h"
 #include "qemu/module.h"
 #include "hw/misc/macio/cuda.h"
@@ -95,6 +96,8 @@ static bool macio_common_realize(PCIDevice *d, Error **errp)
     MacIOState *s = MACIO(d);
     SysBusDevice *sbd;
 
+    object_property_set_link(OBJECT(&s->dbdma), "dma",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!qdev_realize(DEVICE(&s->dbdma), BUS(&s->macio_bus), errp)) {
         return false;
     }

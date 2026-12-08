@@ -163,6 +163,7 @@ struct DBDMAState {
 
     MemoryRegion mem;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     DBDMA_channel channels[DBDMA_CHANNELS];
     QEMUBH *bh;
 };
