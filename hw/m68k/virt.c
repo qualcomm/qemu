@@ -197,6 +197,8 @@ static void virt_init(MachineState *machine)
     dev = qdev_new(TYPE_GOLDFISH_TTY);
     sysbus = SYS_BUS_DEVICE(dev);
     qdev_prop_set_chr(dev, "chardev", serial_hd(0));
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(get_system_memory()),
+                             &error_abort);
     sysbus_realize_and_unref(sysbus, &error_fatal);
     sysbus_mmio_map(sysbus, 0, VIRT_GF_TTY_MMIO_BASE);
     sysbus_connect_irq(sysbus, 0, PIC_GPIO(VIRT_GF_TTY_IRQ_BASE));
