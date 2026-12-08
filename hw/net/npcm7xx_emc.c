@@ -28,6 +28,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 
 #include <zlib.h> /* for crc32 */
 
@@ -816,6 +817,11 @@ static void npcm7xx_emc_realize(DeviceState *dev, Error **errp)
     NPCM7xxEMCState *emc = NPCM7XX_EMC(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(emc);
 
+    if (!emc->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&emc->iomem, OBJECT(emc), &npcm7xx_emc_ops, emc,
                           TYPE_NPCM7XX_EMC, 4 * KiB);
     sysbus_init_mmio(sbd, &emc->iomem);
@@ -827,7 +833,7 @@ static void npcm7xx_emc_realize(DeviceState *dev, Error **errp)
                             object_get_typename(OBJECT(dev)), dev->id,
                             &dev->mem_reentrancy_guard, emc);
     qemu_format_nic_info_str(qemu_get_queue(emc->nic), emc->conf.macaddr.a);
-    address_space_init(&emc->dma_as, get_system_memory(), "npcm7xx-emc");
+    address_space_init(&emc->dma_as, emc->dma_mr, "npcm7xx-emc");
 }
 
 static void npcm7xx_emc_unrealize(DeviceState *dev)
@@ -853,6 +859,8 @@ static const VMStateDescription vmstate_npcm7xx_emc = {
 
 static const Property npcm7xx_emc_properties[] = {
     DEFINE_NIC_PROPERTIES(NPCM7xxEMCState, conf),
+    DEFINE_PROP_LINK("dma", NPCM7xxEMCState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void npcm7xx_emc_class_init(ObjectClass *klass, const void *data)
