@@ -29,6 +29,9 @@ struct PnvPHB {
 
     PnvPhb4PecState *pec;
 
+    /* Memory the PHB accesses, system memory if not set */
+    MemoryRegion *memory;
+
     /* The PHB backend (PnvPHB3, PnvPHB4 ...) being used */
     Object *backend;
 };

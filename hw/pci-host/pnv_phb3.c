@@ -1037,6 +1037,11 @@ static void pnv_phb3_realize(DeviceState *dev, Error **errp)
     PnvMachineState *pnv = PNV_MACHINE(qdev_get_machine());
     int i;
 
+    if (!phb->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     if (phb->phb_id >= PNV_CHIP_GET_CLASS(phb->chip)->num_phbs) {
         error_setg(errp, "invalid PHB index: %d", phb->phb_id);
         return;
@@ -1078,7 +1083,7 @@ static void pnv_phb3_realize(DeviceState *dev, Error **errp)
     /* Controller Registers */
     memory_region_init_io(&phb->mr_regs, OBJECT(phb), &pnv_phb3_reg_ops, phb,
                           "phb3-regs", 0x1000);
-    address_space_init(&phb->sysmem_as, get_system_memory(), "pnv-phb3-sysmem");
+    address_space_init(&phb->sysmem_as, phb->memory, "pnv-phb3-sysmem");
 }
 
 static void pnv_phb3_unrealize(DeviceState *dev)
@@ -1115,6 +1120,8 @@ static const Property pnv_phb3_properties[] = {
     DEFINE_PROP_UINT32("chip-id", PnvPHB3, chip_id, 0),
     DEFINE_PROP_LINK("chip", PnvPHB3, chip, TYPE_PNV_CHIP, PnvChip *),
     DEFINE_PROP_LINK("phb-base", PnvPHB3, phb_base, TYPE_PNV_PHB, PnvPHB *),
+    DEFINE_PROP_LINK("memory", PnvPHB3, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void pnv_phb3_class_init(ObjectClass *klass, const void *data)
