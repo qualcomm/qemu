@@ -126,6 +126,8 @@ static bool macio_realize_ide(MacIOState *s, MACIOIDEState *ide,
     qdev_prop_set_uint32(DEVICE(ide), "channel", dmaid);
     object_property_set_link(OBJECT(ide), "dbdma", OBJECT(&s->dbdma),
                              &error_abort);
+    object_property_set_link(OBJECT(ide), "dma", OBJECT(get_system_memory()),
+                             &error_abort);
     macio_ide_register_dma(ide);
     if (!qdev_realize(DEVICE(ide), BUS(&s->macio_bus), errp)) {
         return false;
