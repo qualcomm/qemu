@@ -380,6 +380,7 @@ struct XiveRouter {
 
     XiveFabric *xfb;
     AddressSpace as;
+    MemoryRegion *memory;
 };
 
 #define TYPE_XIVE_ROUTER "xive-router"
