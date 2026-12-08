@@ -429,6 +429,8 @@ static void allwinner_r40_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->ccu), 0, s->memmap[AW_R40_DEV_CCU]);
 
     /* SATA / AHCI */
+    object_property_set_link(OBJECT(&s->sata), "dma",
+                             OBJECT(get_system_memory()), &error_abort);
     sysbus_realize(SYS_BUS_DEVICE(&s->sata), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->sata), 0,
                     allwinner_r40_memmap[AW_R40_DEV_AHCI]);
