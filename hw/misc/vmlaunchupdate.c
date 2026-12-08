@@ -297,7 +297,8 @@ static void vm_launchupdate_realize(DeviceState *dev, Error **errp)
      * not plugged to a bus (which, as its QOM parent, would reset it).
      */
     qemu_register_resettable(OBJECT(s));
-    address_space_init(&s->as, get_system_memory(), "vmlaunchupdate");
+    address_space_init(&s->as, s->memory ?: get_system_memory(),
+                       "vmlaunchupdate");
 }
 
 static void vm_launchupdate_unrealize(DeviceState *dev)
@@ -313,6 +314,11 @@ static void vm_launchupdate_finalize(Object *obj)
     trace_vm_launchupdate_finalize();
 }
 
+static const Property vm_launchupdate_properties[] = {
+    DEFINE_PROP_LINK("memory", VMLaunchUpdateState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void vmlaunchupdate_device_class_init(ObjectClass *klass,
                                              const void *data)
 {
@@ -322,6 +328,7 @@ static void vmlaunchupdate_device_class_init(ObjectClass *klass,
     /* we are not interested in migration - so no need to populate dc->vmsd */
     dc->desc = "VM launch state update device";
     dc->realize = vm_launchupdate_realize;
+    device_class_set_props(dc, vm_launchupdate_properties);
     dc->unrealize = vm_launchupdate_unrealize;
     dc->hotpluggable = false;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
