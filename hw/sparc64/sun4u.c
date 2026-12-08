@@ -606,6 +606,8 @@ static void sun4uv_init(MemoryRegion *address_space_mem,
 
     /* IOMMU */
     iommu = qdev_new(TYPE_SUN4U_IOMMU);
+    object_property_set_link(OBJECT(iommu), "memory",
+                             OBJECT(address_space_mem), &error_abort);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(iommu), &error_fatal);
 
     /* set up devices */
