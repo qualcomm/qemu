@@ -784,8 +784,13 @@ static void exynos4210_realize(DeviceState *socdev, Error **errp)
         sysbus_connect_irq(busdev, n, s->irq_table[exynos4210_get_irq(11, n)]);
     }
 
-    sysbus_create_simple(TYPE_EXYNOS4210_EHCI, EXYNOS4210_EHCI_BASE_ADDR,
-            s->irq_table[exynos4210_get_irq(28, 3)]);
+    dev = qdev_new(TYPE_EXYNOS4210_EHCI);
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(get_system_memory()),
+                             &error_abort);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, EXYNOS4210_EHCI_BASE_ADDR);
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                       s->irq_table[exynos4210_get_irq(28, 3)]);
 
     /*** DMA controllers ***/
     pl330[0] = pl330_create(EXYNOS4210_PL330_BASE0_ADDR,

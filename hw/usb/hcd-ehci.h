@@ -376,6 +376,7 @@ struct EHCISysBusState {
 
     EHCIState ehci;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 };
 
 struct SysBusEHCIClass {

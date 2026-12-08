@@ -242,6 +242,15 @@ static void allwinner_h3_init(Object *obj)
 
 static void allwinner_h3_realize(DeviceState *dev, Error **errp)
 {
+    static const struct {
+        int dev;
+        int irq;
+    } ehci_devs[] = {
+        { AW_H3_DEV_EHCI0, AW_H3_GIC_SPI_EHCI0 },
+        { AW_H3_DEV_EHCI1, AW_H3_GIC_SPI_EHCI1 },
+        { AW_H3_DEV_EHCI2, AW_H3_GIC_SPI_EHCI2 },
+        { AW_H3_DEV_EHCI3, AW_H3_GIC_SPI_EHCI3 },
+    };
     AwH3State *s = AW_H3(dev);
     unsigned i;
 
@@ -379,18 +388,18 @@ static void allwinner_h3_realize(DeviceState *dev, Error **errp)
                        qdev_get_gpio_in(DEVICE(&s->gic), AW_H3_GIC_SPI_EMAC));
 
     /* Universal Serial Bus */
-    sysbus_create_simple(TYPE_AW_H3_EHCI, s->memmap[AW_H3_DEV_EHCI0],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_EHCI0));
-    sysbus_create_simple(TYPE_AW_H3_EHCI, s->memmap[AW_H3_DEV_EHCI1],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_EHCI1));
-    sysbus_create_simple(TYPE_AW_H3_EHCI, s->memmap[AW_H3_DEV_EHCI2],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_EHCI2));
-    sysbus_create_simple(TYPE_AW_H3_EHCI, s->memmap[AW_H3_DEV_EHCI3],
-                         qdev_get_gpio_in(DEVICE(&s->gic),
-                                          AW_H3_GIC_SPI_EHCI3));
+    for (i = 0; i < ARRAY_SIZE(ehci_devs); i++) {
+        DeviceState *ehci = qdev_new(TYPE_AW_H3_EHCI);
+
+        object_property_set_link(OBJECT(ehci), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(ehci), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(ehci), 0,
+                        s->memmap[ehci_devs[i].dev]);
+        sysbus_connect_irq(SYS_BUS_DEVICE(ehci), 0,
+                           qdev_get_gpio_in(DEVICE(&s->gic),
+                                            ehci_devs[i].irq));
+    }
 
     sysbus_create_simple("sysbus-ohci", s->memmap[AW_H3_DEV_OHCI0],
                          qdev_get_gpio_in(DEVICE(&s->gic),

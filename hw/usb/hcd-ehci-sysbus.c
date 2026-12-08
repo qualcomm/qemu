@@ -16,6 +16,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/usb/hcd-ehci.h"
 #include "migration/vmstate.h"
@@ -34,6 +35,8 @@ static const Property ehci_sysbus_properties[] = {
     DEFINE_EHCI_COMMON_PROPERTIES(EHCISysBusState),
     DEFINE_PROP_BOOL("companion-enable", EHCISysBusState, ehci.companion_enable,
                      false),
+    DEFINE_PROP_LINK("dma", EHCISysBusState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void usb_ehci_sysbus_realize(DeviceState *dev, Error **errp)
@@ -43,12 +46,17 @@ static void usb_ehci_sysbus_realize(DeviceState *dev, Error **errp)
     EHCISysBusState *i = SYS_BUS_EHCI(dev);
     EHCIState *s = &i->ehci;
 
+    if (!i->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     usb_ehci_realize(s, dev, errp);
     sysbus_init_irq(d, &s->irq);
     if (*errp) {
         return;
     }
-    address_space_init(&i->dma_as, get_system_memory(), "ehci-sysbus");
+    address_space_init(&i->dma_as, i->dma_mr, "ehci-sysbus");
     s->as = &i->dma_as;
 }
 
