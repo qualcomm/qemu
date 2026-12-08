@@ -906,6 +906,8 @@ static void aspeed_soc_ast2700_realize(DeviceState *dev, Error **errp)
                                  &error_abort);
         object_property_set_bool(OBJECT(&s->ftgmac100[i]), "dma64", true,
                                  &error_abort);
+        object_property_set_link(OBJECT(&s->ftgmac100[i]), "dma",
+                                 OBJECT(s->memory), &error_abort);
         if (!sysbus_realize(SYS_BUS_DEVICE(&s->ftgmac100[i]), errp)) {
             return;
         }
