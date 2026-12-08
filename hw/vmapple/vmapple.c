@@ -223,6 +223,8 @@ static void create_aes(VMAppleMachineState *vms, MemoryRegion *mem)
     SysBusDevice *aes;
 
     aes = SYS_BUS_DEVICE(qdev_new(TYPE_APPLE_AES));
+    object_property_set_link(OBJECT(aes), "dma", OBJECT(get_system_memory()),
+                             &error_abort);
     sysbus_mmio_map(aes, 0, vms->memmap[VMAPPLE_AES_1].base);
     sysbus_mmio_map(aes, 1, vms->memmap[VMAPPLE_AES_2].base);
     sysbus_connect_irq(aes, 0, qdev_get_gpio_in(vms->gic, irq));
