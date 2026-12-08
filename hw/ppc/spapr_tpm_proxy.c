@@ -140,7 +140,8 @@ static void spapr_tpm_proxy_realize(DeviceState *d, Error **errp)
 
     tpm_proxy->host_fd = -1;
     qemu_register_reset(spapr_tpm_proxy_reset, tpm_proxy);
-    address_space_init(&tpm_proxy->as, get_system_memory(), "spapr-tpm-proxy");
+    address_space_init(&tpm_proxy->as, tpm_proxy->memory ?: get_system_memory(),
+                       "spapr-tpm-proxy");
 }
 
 static void spapr_tpm_proxy_unrealize(DeviceState *d)
@@ -153,6 +154,8 @@ static void spapr_tpm_proxy_unrealize(DeviceState *d)
 
 static const Property spapr_tpm_proxy_properties[] = {
     DEFINE_PROP_STRING("host-path", SpaprTpmProxy, host_path),
+    DEFINE_PROP_LINK("memory", SpaprTpmProxy, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void spapr_tpm_proxy_class_init(ObjectClass *k, const void *data)
