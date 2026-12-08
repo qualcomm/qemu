@@ -184,6 +184,8 @@ static void openrisc_sim_net_init(Or1ksimState *state, hwaddr base, hwaddr size,
     }
 
     s = SYS_BUS_DEVICE(dev);
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(get_system_memory()),
+                             &error_abort);
     sysbus_realize_and_unref(s, &error_fatal);
     if (num_cpus > 1) {
         DeviceState *splitter = qdev_new(TYPE_SPLIT_IRQ);
