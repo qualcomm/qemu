@@ -20,6 +20,7 @@ struct VMBusBridge {
     SysBusDevice parent_obj;
 
     uint8_t irq;
+    MemoryRegion *memory;
 
     VMBus *bus;
 };
