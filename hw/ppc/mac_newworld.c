@@ -351,6 +351,8 @@ static void ppc_core99_init(MachineState *machine)
     macio = OBJECT(pci_new(-1, TYPE_NEWWORLD_MACIO));
     dev = DEVICE(macio);
     qdev_prop_set_uint64(dev, "frequency", tbfreq);
+    object_property_set_link(macio, "dma", OBJECT(get_system_memory()),
+                             &error_abort);
     qdev_prop_set_bit(dev, "has-pmu", has_pmu);
     qdev_prop_set_bit(dev, "has-adb", has_adb);
 
