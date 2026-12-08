@@ -211,7 +211,8 @@ static void vmgenid_realize(DeviceState *dev, Error **errp)
         return;
     }
 
-    address_space_init(&vms->as, get_system_memory(), TYPE_VMGENID);
+    address_space_init(&vms->as, vms->memory ?: get_system_memory(),
+                       TYPE_VMGENID);
     qemu_register_reset(vmgenid_handle_reset, vms);
 
     vmgenid_update_guest(vms);
@@ -227,6 +228,8 @@ static void vmgenid_unrealize(DeviceState *dev)
 
 static const Property vmgenid_device_properties[] = {
     DEFINE_PROP_UUID(VMGENID_GUID, VmGenIdState, guid),
+    DEFINE_PROP_LINK("memory", VmGenIdState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void vmgenid_device_class_init(ObjectClass *klass, const void *data)
