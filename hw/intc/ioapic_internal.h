@@ -101,6 +101,7 @@ struct IOAPICCommonState {
     MemoryRegion io_memory;
     /* address space used to send MSIs when no IOMMU is present */
     AddressSpace msi_as;
+    MemoryRegion *memory;
     uint8_t id;
     uint8_t ioregsel;
     uint32_t irr;
