@@ -85,6 +85,7 @@ struct MACIOIDEState {
     IDEBus bus;
     IDEDMA dma;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     void *dbdma;
     bool dma_active;
     uint32_t timing_reg;

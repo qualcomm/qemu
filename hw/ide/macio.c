@@ -24,6 +24,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "hw/core/irq.h"
 #include "hw/ppc/mac_dbdma.h"
 #include "hw/core/qdev-properties.h"
@@ -413,13 +414,18 @@ static void macio_ide_realizefn(DeviceState *dev, Error **errp)
 {
     MACIOIDEState *s = MACIO_IDE(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     ide_bus_init_output_irq(&s->bus,
                             qdev_get_gpio_in(dev, MACIO_IDE_PMAC_IDE_IRQ));
 
     /* Register DMA callbacks */
     s->dma.ops = &dbdma_ops;
     s->bus.dma = &s->dma;
-    address_space_init(&s->dma_as, get_system_memory(), "macio-ide");
+    address_space_init(&s->dma_as, s->dma_mr, "macio-ide");
 }
 
 static void macio_ide_unrealizefn(DeviceState *dev)
@@ -469,6 +475,8 @@ static void macio_ide_initfn(Object *obj)
 static const Property macio_ide_properties[] = {
     DEFINE_PROP_UINT32("channel", MACIOIDEState, channel, 0),
     DEFINE_PROP_UINT32("addr", MACIOIDEState, addr, -1),
+    DEFINE_PROP_LINK("dma", MACIOIDEState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void macio_ide_class_init(ObjectClass *oc, const void *data)
