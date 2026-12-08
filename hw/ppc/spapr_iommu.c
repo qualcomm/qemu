@@ -27,6 +27,8 @@
 #include "kvm_ppc.h"
 #include "migration/vmstate.h"
 #include "system/dma.h"
+#include "hw/core/qdev-properties.h"
+#include "qapi/error.h"
 #include "trace.h"
 
 #include "hw/ppc/spapr.h"
@@ -316,6 +318,11 @@ static void spapr_tce_table_realize(DeviceState *dev, Error **errp)
     Object *tcetobj = OBJECT(tcet);
     gchar *tmp;
 
+    if (!tcet->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     tcet->fd = -1;
     tcet->need_vfio = false;
     tmp = g_strdup_printf("tce-root-%x", tcet->liobn);
@@ -328,7 +335,7 @@ static void spapr_tce_table_realize(DeviceState *dev, Error **errp)
                              tcetobj, tmp, 0);
     g_free(tmp);
 
-    address_space_init(&tcet->target_as, get_system_memory(), "tce-target");
+    address_space_init(&tcet->target_as, tcet->memory, "tce-target");
 
     QLIST_INSERT_HEAD(&spapr_tce_tables, tcet, list);
 
@@ -365,7 +372,8 @@ void spapr_tce_set_need_vfio(SpaprTceTable *tcet, bool need_vfio)
     tcet->fd = newfd;
 }
 
-SpaprTceTable *spapr_tce_new_table(DeviceState *owner, uint32_t liobn)
+SpaprTceTable *spapr_tce_new_table(DeviceState *owner, uint32_t liobn,
+                                   MemoryRegion *memory)
 {
     SpaprTceTable *tcet;
     gchar *tmp;
@@ -378,6 +386,8 @@ SpaprTceTable *spapr_tce_new_table(DeviceState *owner, uint32_t liobn)
 
     tcet = SPAPR_TCE_TABLE(object_new(TYPE_SPAPR_TCE_TABLE));
     tcet->liobn = liobn;
+    object_property_set_link(OBJECT(tcet), "memory", OBJECT(memory),
+                             &error_abort);
 
     tmp = g_strdup_printf("tce-table-%x", liobn);
     object_property_add_child(OBJECT(owner), tmp, OBJECT(tcet));
@@ -679,12 +689,18 @@ int spapr_tcet_dma_dt(void *fdt, int node_off, const char *propname,
                         tcet->liobn, 0, tcet->nb_table << tcet->page_shift);
 }
 
+static const Property spapr_tce_table_properties[] = {
+    DEFINE_PROP_LINK("memory", SpaprTceTable, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void spapr_tce_table_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     dc->realize = spapr_tce_table_realize;
     device_class_set_legacy_reset(dc, spapr_tce_reset);
     dc->unrealize = spapr_tce_table_unrealize;
+    device_class_set_props(dc, spapr_tce_table_properties);
     /* Reason: This is just an internal device for handling the hypercalls */
     dc->user_creatable = false;
 
