@@ -10,6 +10,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "hw/core/qdev-properties.h"
@@ -470,6 +471,11 @@ static void k230_decomp_gzip_realize(DeviceState *dev, Error **errp)
     K230DecompGzipState *s = K230_DECOMP_GZIP(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->iomem, OBJECT(dev), &k230_decomp_gzip_ops, s,
                           TYPE_K230_DECOMP_GZIP,
                           K230_DECOMP_GZIP_MMIO_SIZE);
@@ -478,7 +484,7 @@ static void k230_decomp_gzip_realize(DeviceState *dev, Error **errp)
                       K230_DECOMP_GZIP_NUM_GPIOS_IN);
     qdev_init_gpio_out(dev, s->signal_out,
                        K230_DECOMP_GZIP_NUM_GPIOS_OUT);
-    address_space_init(&s->dma_as, get_system_memory(), "k230-decomp-gzip");
+    address_space_init(&s->dma_as, s->dma_mr, "k230-decomp-gzip");
 }
 
 static void k230_decomp_gzip_unrealize(DeviceState *dev)
@@ -490,6 +496,8 @@ static void k230_decomp_gzip_unrealize(DeviceState *dev)
 
 static const Property k230_decomp_gzip_properties[] = {
     DEFINE_PROP_UINT64("sram-base", K230DecompGzipState, sram_base, 0),
+    DEFINE_PROP_LINK("dma", K230DecompGzipState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void k230_decomp_gzip_class_init(ObjectClass *oc, const void *data)
