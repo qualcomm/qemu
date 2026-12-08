@@ -38,6 +38,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/core/irq.h"
 #include "hw/ppc/mac_dbdma.h"
 #include "migration/vmstate.h"
@@ -917,8 +919,13 @@ static void mac_dbdma_realize(DeviceState *dev, Error **errp)
 {
     DBDMAState *s = MAC_DBDMA(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     s->bh = qemu_bh_new_guarded(DBDMA_run_bh, s, &dev->mem_reentrancy_guard);
-    address_space_init(&s->dma_as, get_system_memory(), "mac-dbdma");
+    address_space_init(&s->dma_as, s->dma_mr, "mac-dbdma");
 }
 
 static void mac_dbdma_unrealize(DeviceState *dev)
@@ -928,11 +935,17 @@ static void mac_dbdma_unrealize(DeviceState *dev)
     address_space_destroy(&s->dma_as);
 }
 
+static const Property mac_dbdma_properties[] = {
+    DEFINE_PROP_LINK("dma", DBDMAState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void mac_dbdma_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
     dc->realize = mac_dbdma_realize;
+    device_class_set_props(dc, mac_dbdma_properties);
     dc->unrealize = mac_dbdma_unrealize;
     device_class_set_legacy_reset(dc, mac_dbdma_reset);
     dc->vmsd = &vmstate_dbdma;
