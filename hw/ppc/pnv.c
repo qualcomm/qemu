@@ -1785,6 +1785,8 @@ static void pnv_chip_power8_realize(DeviceState *dev, Error **errp)
     /* Create the simplified OCC model */
     object_property_set_link(OBJECT(&chip8->occ), "homer",
                              OBJECT(&chip8->homer), &error_abort);
+    object_property_set_link(OBJECT(&chip8->occ), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!qdev_realize(DEVICE(&chip8->occ), NULL, errp)) {
         return;
     }
@@ -2136,6 +2138,8 @@ static void pnv_chip_power9_realize(DeviceState *dev, Error **errp)
     /* Create the simplified OCC model */
     object_property_set_link(OBJECT(&chip9->occ), "homer",
                              OBJECT(&chip9->homer), &error_abort);
+    object_property_set_link(OBJECT(&chip9->occ), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!qdev_realize(DEVICE(&chip9->occ), NULL, errp)) {
         return;
     }
@@ -2423,6 +2427,8 @@ static void pnv_chip_power10_realize(DeviceState *dev, Error **errp)
     /* Create the simplified OCC model */
     object_property_set_link(OBJECT(&chip10->occ), "homer",
                              OBJECT(&chip10->homer), &error_abort);
+    object_property_set_link(OBJECT(&chip10->occ), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!qdev_realize(DEVICE(&chip10->occ), NULL, errp)) {
         return;
     }
@@ -2737,6 +2743,8 @@ static void pnv_chip_power11_realize(DeviceState *dev, Error **errp)
     /* Create the simplified OCC model */
     object_property_set_link(OBJECT(&chip11->occ), "homer",
                              OBJECT(&chip11->homer), &error_abort);
+    object_property_set_link(OBJECT(&chip11->occ), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!qdev_realize(DEVICE(&chip11->occ), NULL, errp)) {
         return;
     }
