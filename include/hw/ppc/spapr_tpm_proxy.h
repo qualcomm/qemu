@@ -24,6 +24,7 @@ struct SpaprTpmProxy {
     DeviceState parent;
 
     AddressSpace as;
+    MemoryRegion *memory;
     char *host_path;
     int host_fd;
 };
