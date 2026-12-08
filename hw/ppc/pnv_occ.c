@@ -356,9 +356,14 @@ static void pnv_occ_realize(DeviceState *dev, Error **errp)
     PnvOCCClass *poc = PNV_OCC_GET_CLASS(occ);
     PnvHomer *homer = occ->homer;
 
+    if (!occ->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     assert(homer);
 
-    address_space_init(&occ->as, get_system_memory(), "pnv-occ");
+    address_space_init(&occ->as, occ->memory, "pnv-occ");
     if (!occ_init_homer_memory(occ, errp)) {
         address_space_destroy(&occ->as);
         return;
@@ -391,6 +396,8 @@ static void pnv_occ_unrealize(DeviceState *dev)
 
 static const Property pnv_occ_properties[] = {
     DEFINE_PROP_LINK("homer", PnvOCC, homer, TYPE_PNV_HOMER, PnvHomer *),
+    DEFINE_PROP_LINK("memory", PnvOCC, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void pnv_occ_class_init(ObjectClass *klass, const void *data)
