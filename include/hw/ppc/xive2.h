@@ -21,6 +21,7 @@ typedef struct Xive2Router {
 
     XiveFabric *xfb;
     AddressSpace as;
+    MemoryRegion *memory;
 } Xive2Router;
 
 #define TYPE_XIVE2_ROUTER "xive2-router"

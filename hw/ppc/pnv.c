@@ -2363,6 +2363,8 @@ static void pnv_chip_power10_realize(DeviceState *dev, Error **errp)
                             PNV10_XIVE2_TM_BASE(chip), &error_fatal);
     object_property_set_link(OBJECT(&chip10->xive), "chip", OBJECT(chip),
                              &error_abort);
+    object_property_set_link(OBJECT(&chip10->xive), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!sysbus_realize(SYS_BUS_DEVICE(&chip10->xive), errp)) {
         return;
     }
@@ -2675,6 +2677,8 @@ static void pnv_chip_power11_realize(DeviceState *dev, Error **errp)
                             PNV11_XIVE2_TM_BASE(chip), &error_fatal);
     object_property_set_link(OBJECT(&chip11->xive), "chip", OBJECT(chip),
                              &error_abort);
+    object_property_set_link(OBJECT(&chip11->xive), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     if (!sysbus_realize(SYS_BUS_DEVICE(&chip11->xive), errp)) {
         return;
     }
