@@ -61,6 +61,7 @@ struct S390IPLState {
     DeviceState parent_obj;
     /* used by the IPL device to access memory */
     AddressSpace as;
+    MemoryRegion *memory;
     IplParameterBlock iplb;
     IplParameterBlock iplb_pv;
     QemuIplParameters qipl;
