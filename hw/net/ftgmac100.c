@@ -1192,6 +1192,11 @@ static void ftgmac100_realize(DeviceState *dev, Error **errp)
     FTGMAC100State *s = FTGMAC100(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     if (s->aspeed) {
         s->txdes0_edotr = FTGMAC100_TXDES0_EDOTR_ASPEED;
         s->rxdes0_edorr = FTGMAC100_RXDES0_EDORR_ASPEED;
@@ -1224,7 +1229,7 @@ static void ftgmac100_realize(DeviceState *dev, Error **errp)
                           object_get_typename(OBJECT(dev)), dev->id,
                           &dev->mem_reentrancy_guard, s);
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
-    address_space_init(&s->dma_as, get_system_memory(), "ftgmac100");
+    address_space_init(&s->dma_as, s->dma_mr, "ftgmac100");
 }
 
 static void ftgmac100_unrealize(DeviceState *dev)
@@ -1274,6 +1279,8 @@ static const Property ftgmac100_properties[] = {
     DEFINE_PROP_BOOL("aspeed", FTGMAC100State, aspeed, false),
     DEFINE_NIC_PROPERTIES(FTGMAC100State, conf),
     DEFINE_PROP_BOOL("dma64", FTGMAC100State, dma64, false),
+    DEFINE_PROP_LINK("dma", FTGMAC100State, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void ftgmac100_class_init(ObjectClass *klass, const void *data)

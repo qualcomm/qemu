@@ -431,6 +431,8 @@ static void aspeed_ast2400_soc_realize(DeviceState *dev, Error **errp)
     for (i = 0; i < sc->macs_num; i++) {
         object_property_set_bool(OBJECT(&s->ftgmac100[i]), "aspeed", true,
                                  &error_abort);
+        object_property_set_link(OBJECT(&s->ftgmac100[i]), "dma",
+                                 OBJECT(s->memory), &error_abort);
         if (!sysbus_realize(SYS_BUS_DEVICE(&s->ftgmac100[i]), errp)) {
             return;
         }
