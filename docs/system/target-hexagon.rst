@@ -97,8 +97,7 @@ Booting Linux under the H2 hypervisor
 -------------------------------------
 The ``virt`` machine can boot a guest under the H2 hypervisor.  Pass H2
 ``loadlinux`` firmware built for the ``virt`` CPU (v68) with ``-bios``; it
-initializes H2 and jumps to the kernel, which is loaded at the physical
-addresses of its ELF program headers, passing the device tree address in
+initializes H2 and jumps to the kernel, passing the device tree address in
 ``r1:0``.  No such
 firmware is bundled in ``pc-bios``, which has the images for the board
 machines only (:doc:`hexagon/cdsp`)::
@@ -109,6 +108,13 @@ machines only (:doc:`hexagon/cdsp`)::
 The firmware is built from the ``roms/hexagon-hypervisor`` submodule, see
 :ref:`Hexagon-Booter`.  See ``Documentation/arch/hexagon/qemu-boot.rst`` in
 the Linux source tree for kernel build instructions.
+
+The kernel is independent of the firmware, so it can be replaced on its own.
+The physical addresses of a Linux ``vmlinux``
+are offsets from the start of its RAM, and the kernel works out where it runs
+for itself, so ``virt`` loads it at ``0xa0000000``: that address is added to
+them.  A kernel that is not an ELF is a flat image, such as the output of
+``objcopy -O binary``, and is loaded at ``0xa0000000`` too.
 
 Booting Linux with QEMU as the Hexagon Virtual Machine
 -------------------------------------------------------
@@ -121,8 +127,9 @@ interface itself.  Leave out ``-bios``::
           -drive if=none,file=rootfs.ext2,format=raw,id=hd0 \
           -device virtio-blk-device,drive=hd0
 
-The kernel is loaded at physical address ``0xa0000000`` and entered, in guest
-mode, with the device tree address in ``r1:0``.  Every virtual CPU is a
+The kernel, an ELF or a flat image, is loaded at physical address
+``0xa0000000`` and entered, in guest mode, with the device tree address in
+``r1:0``.  Every virtual CPU is a
 hardware thread of its own, so a guest cannot start more of them than
 ``-smp`` gives it.  What the guest asks of the VM is done by QEMU:
 

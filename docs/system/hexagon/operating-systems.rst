@@ -56,8 +56,9 @@ firmware:
         -bios hexagon_loadlinux_sa8775p_cdsp \
         -kernel ./guest.elf -append "console=ttyAMA0"
 
-QEMU loads the guest ELF at its declared physical addresses. QEMU enters
-the firmware with the DTB address in ``r1:r0`` (see
-:ref:`hexagon-vm-boot`). The guest must use the Hexagon VM interface for
+QEMU loads the guest at ``0xa0000000``: the physical addresses of its ELF
+are offsets from there, and a file that is not an ELF is a flat image loaded
+at that address. QEMU enters the firmware with the DTB address in ``r1:r0``
+(see :ref:`hexagon-vm-boot`). The guest must use the Hexagon VM interface for
 interrupts and timers, the PL011 at ``0x10000000``, and the virtio-mmio
 transports listed in :doc:`machines`.

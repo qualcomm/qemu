@@ -239,6 +239,43 @@ uint64_t hex_board_load_elf(const char *filename,
     return entry;
 }
 
+static uint64_t kernel_translate(void *opaque, uint64_t addr)
+{
+    return addr + *(hwaddr *)opaque;
+}
+
+uint64_t hex_board_load_kernel(const char *filename, hwaddr load_addr,
+                               hwaddr max_size, uint64_t *high)
+{
+    uint64_t low = 0;
+    uint64_t end = 0;
+    ssize_t size;
+
+    size = load_elf_ram_sym(filename, NULL,
+                            load_addr ? kernel_translate : NULL, &load_addr,
+                            NULL, &low, &end, NULL, 0, EM_HEXAGON, 0, 0,
+                            &address_space_memory, false, NULL);
+    if (size == ELF_LOAD_NOT_ELF) {
+        /* Not an ELF: a flat image, which starts at its first byte. */
+        size = load_image_targphys_as(filename, load_addr, max_size,
+                                      &address_space_memory, NULL);
+        if (size <= 0) {
+            error_report("error loading '%s'", filename);
+            exit(1);
+        }
+        low = load_addr;
+        end = load_addr + size;
+    } else if (size <= 0) {
+        error_report("error loading '%s': %s", filename,
+                     load_elf_strerror(size));
+        exit(1);
+    }
+    if (high) {
+        *high = end;
+    }
+    return low;
+}
+
 void hex_board_fdt_add_memory(MachineState *ms, hwaddr base, hwaddr size)
 {
     g_autofree char *nodename = g_strdup_printf("/memory@%" HWADDR_PRIx, base);
@@ -293,11 +330,6 @@ static const uint32_t vm_boot_stub[] = {
     0x0, /* Pad for fdt_base_low */
     0x0, /* Pad for next_stage_entry */
 };
-
-static uint64_t vm_guest_translate(void *opaque, uint64_t addr)
-{
-    return addr + *(hwaddr *)opaque;
-}
 
 /* Place the FDT's room after the kernel, and the initrd after that. */
 static void hex_board_load_initrd(MachineState *ms, hwaddr ram_end,
@@ -359,10 +391,8 @@ uint64_t hex_board_load_vm_guest(MachineState *ms, const char *firmware,
     }
 
     firmware_entry = hex_board_load_elf(firmware, NULL, NULL, NULL);
-    hex_board_load_elf(ms->kernel_filename,
-                       kernel_load_offset ? vm_guest_translate : NULL,
-                       kernel_load_offset ? &kernel_load_offset : NULL,
-                       &image_high);
+    hex_board_load_kernel(ms->kernel_filename, kernel_load_offset,
+                          ram_end - kernel_load_offset, &image_high);
     *fdt_addr = QEMU_ALIGN_UP(image_high + 16 * MiB, 4 * MiB);
     hex_board_load_initrd(ms, ram_end, *fdt_addr, fdt_size);
 

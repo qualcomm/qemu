@@ -58,14 +58,13 @@ static const MemMapEntry base_memmap[] = {
 };
 
 
+/*
+ * Where the kernel's first byte goes.  Linux links its ELF's physical
+ * addresses as offsets from the start of its RAM, and finds where it runs
+ * for itself, as the Qualcomm DSP machines and the Hexagon VM host
+ * firmware expect.
+ */
 #define VIRT_KERNEL_ADDR 0xa0000000
-/* Where the kernel is linked, and so where its entry point is */
-#define VIRT_KERNEL_VADDR 0xc0000000
-
-static uint64_t kernel_translate(void *opaque, uint64_t addr)
-{
-    return addr + VIRT_KERNEL_ADDR;
-}
 
 static uint64_t load_kernel(const HexagonVirtMachineState *vms)
 {
@@ -105,19 +104,20 @@ static uint64_t load_bios(MachineState *ms, const char *filename)
 
 /*
  * Load the kernel, and the initramfs after the room for the device tree, and
- * say where the device tree goes.  Returns the kernel's entry point.
+ * say where the device tree goes.  Returns the physical address where the
+ * kernel starts.
  */
 static uint64_t load_linux(MachineState *ms, hwaddr *fdt_addr)
 {
-    uint64_t entry, high;
+    uint64_t start, high;
     hwaddr guest_ram_end = MIN(ms->ram_size, VIRT_KERNEL_ADDR + 896 * MiB);
 
     if (ms->ram_size <= VIRT_KERNEL_ADDR + 32 * MiB) {
         error_report("insufficient RAM for the guest kernel");
         exit(1);
     }
-    entry = hex_board_load_elf(ms->kernel_filename, kernel_translate, NULL,
-                               &high);
+    start = hex_board_load_kernel(ms->kernel_filename, VIRT_KERNEL_ADDR,
+                                  guest_ram_end - VIRT_KERNEL_ADDR, &high);
     *fdt_addr = QEMU_ALIGN_UP(high + 16 * MiB, 4 * MiB);
     if (*fdt_addr + 4 * MiB >= guest_ram_end) {
         error_report("insufficient RAM for device tree");
@@ -133,7 +133,7 @@ static uint64_t load_linux(MachineState *ms, hwaddr *fdt_addr)
         qemu_fdt_setprop_u64(ms->fdt, "/chosen", "linux,initrd-end",
                              initrd + size);
     }
-    return entry;
+    return start;
 }
 
 #ifdef CONFIG_X_QUP_GENI_UART_RUST
@@ -244,8 +244,7 @@ static void virt_init(MachineState *ms)
     if (hms->hvm_enabled && ms->kernel_filename) {
         HexagonHVMState *hvm = HEXAGON_HVM(hms->hvm);
 
-        start = load_linux(ms, &fdt_addr) - VIRT_KERNEL_VADDR +
-                VIRT_KERNEL_ADDR;
+        start = load_linux(ms, &fdt_addr);
         have_start = true;
         /* The kernel finds the device tree in r1:r0, 64 bits wide. */
         hvm->info[HVM_INFO_BOOT_R0] = fdt_addr;
@@ -253,7 +252,7 @@ static void virt_init(MachineState *ms)
     } else if (hms->hvm_enabled) {
         /* A bare guest, which the user loads where it wants to run. */
     } else if (vm_guest) {
-        start = hex_board_load_vm_guest(ms, firmware, 0, 0,
+        start = hex_board_load_vm_guest(ms, firmware, 0, VIRT_KERNEL_ADDR,
                                         base_memmap[VIRT_BOOT].base,
                                         vms->fdt_size, &fdt_addr);
         have_start = true;

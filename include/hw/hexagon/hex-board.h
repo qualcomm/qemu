@@ -59,6 +59,19 @@ uint64_t hex_board_load_elf(const char *filename,
                             uint64_t (*translate)(void *opaque, uint64_t addr),
                             void *opaque, uint64_t *high);
 
+/*
+ * Load the kernel named by -kernel for a guest of the Hexagon VM host.  Linux
+ * links the physical addresses of its ELF as offsets from the start of its
+ * RAM, and works out where it runs for itself, so @load_addr, the physical
+ * address that its first byte goes to, is added to them; zero loads the ELF
+ * as linked.  A file that is not an ELF is a flat image: it is loaded at
+ * @load_addr, at most @max_size bytes of it.  The highest address used is
+ * returned in @high, if non-NULL.  Returns the lowest address used, where a
+ * kernel starts.  Exits on failure.
+ */
+uint64_t hex_board_load_kernel(const char *filename, hwaddr load_addr,
+                               hwaddr max_size, uint64_t *high);
+
 /* The most RAM that a guest of the Hexagon VM host maps for its kernel. */
 #define HEX_BOARD_MAX_KERNEL_RAM (896 * MiB)
 
@@ -75,9 +88,9 @@ void hex_board_fdt_add_vm_timer(MachineState *ms, hwaddr base, hwaddr size,
 
 /*
  * Boot a guest kernel through the Hexagon VM host firmware (H2).  Load the
- * firmware ELF @firmware as it is linked and the kernel ELF named by -kernel.
- * @kernel_load_offset is added to the kernel's physical addresses; zero loads
- * the ELF as linked.  Place the device tree, whose size is @fdt_size, after
+ * firmware ELF @firmware as it is linked and the kernel named by -kernel, as
+ * hex_board_load_kernel() does with @kernel_load_offset as the address that
+ * its first byte goes to.  Place the device tree, whose size is @fdt_size, after
  * the kernel, and the -initrd after that, in the RAM that spans from
  * @ddr_base for the machine's RAM size.  Write a boot stub at @stub_base that
  * passes the device tree address in r1:r0 and enters the firmware, and return
