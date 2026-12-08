@@ -1959,7 +1959,7 @@ static FWCfgState *create_fw_cfg(const VirtMachineState *vms)
     FWCfgState *fw_cfg;
     char *nodename;
 
-    fw_cfg = fw_cfg_init_mem_dma(base);
+    fw_cfg = fw_cfg_init_mem_dma(base, get_system_memory());
     fw_cfg_add_i16(fw_cfg, FW_CFG_NB_CPUS, (uint16_t)ms->smp.cpus);
 
     nodename = g_strdup_printf("/fw-cfg@%" PRIx64, base);
