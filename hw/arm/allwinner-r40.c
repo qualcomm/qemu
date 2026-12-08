@@ -443,6 +443,8 @@ static void allwinner_r40_realize(DeviceState *dev, Error **errp)
 
         object_property_set_bool(OBJECT(&s->ehci[i]), "companion-enable", true,
                                  &error_fatal);
+        object_property_set_link(OBJECT(&s->ehci[i]), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
         sysbus_realize(SYS_BUS_DEVICE(&s->ehci[i]), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(&s->ehci[i]), 0,
                         allwinner_r40_memmap[i ? AW_R40_DEV_EHCI2

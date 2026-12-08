@@ -170,6 +170,8 @@ static void aw_a10_realize(DeviceState *dev, Error **errp)
 
         object_property_set_bool(OBJECT(&s->ehci[i]), "companion-enable",
                                  true, &error_fatal);
+        object_property_set_link(OBJECT(&s->ehci[i]), "dma",
+                                 OBJECT(get_system_memory()), &error_abort);
         sysbus_realize(SYS_BUS_DEVICE(&s->ehci[i]), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(&s->ehci[i]), 0,
                         AW_A10_EHCI_BASE + i * 0x8000);

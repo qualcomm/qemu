@@ -284,8 +284,18 @@ static void zynq_init(MachineState *machine)
     n = zynq_init_spi_flashes(0xE0007000, pic[81 - GIC_INTERNAL], false, n);
     n = zynq_init_spi_flashes(0xE000D000, pic[51 - GIC_INTERNAL], true, n);
 
-    sysbus_create_simple(TYPE_CHIPIDEA, 0xE0002000, pic[53 - GIC_INTERNAL]);
-    sysbus_create_simple(TYPE_CHIPIDEA, 0xE0003000, pic[76 - GIC_INTERNAL]);
+    for (n = 0; n < 2; n++) {
+        static const hwaddr usb_addr[] = { 0xE0002000, 0xE0003000 };
+        static const int usb_irq[] = { 53, 76 };
+
+        dev = qdev_new(TYPE_CHIPIDEA);
+        object_property_set_link(OBJECT(dev), "dma",
+                                 OBJECT(address_space_mem), &error_abort);
+        busdev = SYS_BUS_DEVICE(dev);
+        sysbus_realize_and_unref(busdev, &error_fatal);
+        sysbus_mmio_map(busdev, 0, usb_addr[n]);
+        sysbus_connect_irq(busdev, 0, pic[usb_irq[n] - GIC_INTERNAL]);
+    }
 
     dev = qdev_new(TYPE_CADENCE_UART);
     busdev = SYS_BUS_DEVICE(dev);
