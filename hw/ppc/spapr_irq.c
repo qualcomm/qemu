@@ -19,6 +19,7 @@
 #include "hw/ppc/xics_spapr.h"
 #include "hw/core/qdev-properties.h"
 #include "cpu-models.h"
+#include "system/address-spaces.h"
 #include "system/kvm.h"
 
 #include "trace.h"
@@ -321,6 +322,8 @@ void spapr_irq_init(SpaprMachineState *spapr, Error **errp)
         qdev_prop_set_uint32(dev, "nr-ends", nr_servers << 3);
         object_property_set_link(OBJECT(dev), "xive-fabric", OBJECT(spapr),
                                  &error_abort);
+        object_property_set_link(OBJECT(dev), "memory",
+                                 OBJECT(get_system_memory()), &error_abort);
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 
         spapr->xive = SPAPR_XIVE(dev);

@@ -1812,8 +1812,13 @@ static void xive_router_realize(DeviceState *dev, Error **errp)
 {
     XiveRouter *xrtr = XIVE_ROUTER(dev);
 
+    if (!xrtr->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     assert(xrtr->xfb);
-    address_space_init(&xrtr->as, get_system_memory(), "xive-router");
+    address_space_init(&xrtr->as, xrtr->memory, "xive-router");
 }
 
 static void xive_router_unrealize(DeviceState *dev)
@@ -2257,6 +2262,8 @@ void xive_router_notify(XiveNotifier *xn, uint32_t lisn, bool pq_checked)
 static const Property xive_router_properties[] = {
     DEFINE_PROP_LINK("xive-fabric", XiveRouter, xfb,
                      TYPE_XIVE_FABRIC, XiveFabric *),
+    DEFINE_PROP_LINK("memory", XiveRouter, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void xive_router_class_init(ObjectClass *klass, const void *data)
