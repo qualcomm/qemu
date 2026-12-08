@@ -15,9 +15,11 @@
 #include "crypto/aes.h"
 #include "crypto/cipher.h"
 #include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/core/sysbus.h"
 #include "hw/vmapple/vmapple.h"
 #include "migration/vmstate.h"
+#include "qapi/error.h"
 #include "qemu/cutils.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -121,6 +123,7 @@ struct AESState {
     MemoryRegion iomem2;
     AddressSpace *as;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 
     uint32_t status;
     uint32_t q_status;
@@ -562,7 +565,12 @@ static void aes_realize(DeviceState *dev, Error **errp)
 {
     AESState *s = APPLE_AES(dev);
 
-    address_space_init(&s->dma_as, get_system_memory(), "apple-aes");
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
+    address_space_init(&s->dma_as, s->dma_mr, "apple-aes");
     s->as = &s->dma_as;
 }
 
@@ -573,6 +581,11 @@ static void aes_unrealize(DeviceState *dev)
     address_space_destroy(&s->dma_as);
 }
 
+static const Property aes_properties[] = {
+    DEFINE_PROP_LINK("dma", AESState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void aes_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
@@ -580,6 +593,7 @@ static void aes_class_init(ObjectClass *klass, const void *data)
 
     dc->realize = aes_realize;
     dc->unrealize = aes_unrealize;
+    device_class_set_props(dc, aes_properties);
     rc->phases.hold = aes_reset;
 }
 
