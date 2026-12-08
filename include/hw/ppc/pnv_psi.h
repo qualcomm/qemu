@@ -39,6 +39,7 @@ struct PnvPsi {
 
     /* address space used to send interrupt notifications */
     AddressSpace as;
+    MemoryRegion *memory;
 
     /* FSP region not supported */
     /* MemoryRegion fsp_mr; */

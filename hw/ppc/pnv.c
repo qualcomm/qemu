@@ -1743,6 +1743,8 @@ static void pnv_chip_power8_realize(DeviceState *dev, Error **errp)
     /* Processor Service Interface (PSI) Host Bridge */
     object_property_set_int(OBJECT(psi8), "bar", PNV_PSIHB_BASE(chip),
                             &error_fatal);
+    object_property_set_link(OBJECT(psi8), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     object_property_set_link(OBJECT(psi8), ICS_PROP_XICS,
                              OBJECT(chip8->xics), &error_abort);
     if (!qdev_realize(DEVICE(psi8), NULL, errp)) {
@@ -2079,6 +2081,8 @@ static void pnv_chip_power9_realize(DeviceState *dev, Error **errp)
     /* Processor Service Interface (PSI) Host Bridge */
     object_property_set_int(OBJECT(psi9), "bar", PNV9_PSIHB_BASE(chip),
                             &error_fatal);
+    object_property_set_link(OBJECT(psi9), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     /* This is the only device with 4k ESB pages */
     object_property_set_int(OBJECT(psi9), "shift", XIVE_ESB_4K,
                             &error_fatal);
@@ -2378,6 +2382,8 @@ static void pnv_chip_power10_realize(DeviceState *dev, Error **errp)
     /* Processor Service Interface (PSI) Host Bridge */
     object_property_set_int(OBJECT(&chip10->psi), "bar",
                             PNV10_PSIHB_BASE(chip), &error_fatal);
+    object_property_set_link(OBJECT(&chip10->psi), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     /* PSI can now be configured to use 64k ESB pages on POWER10 */
     object_property_set_int(OBJECT(&chip10->psi), "shift", XIVE_ESB_64K,
                             &error_fatal);
@@ -2694,6 +2700,8 @@ static void pnv_chip_power11_realize(DeviceState *dev, Error **errp)
     /* Processor Service Interface (PSI) Host Bridge */
     object_property_set_int(OBJECT(&chip11->psi), "bar",
                             PNV11_PSIHB_BASE(chip), &error_fatal);
+    object_property_set_link(OBJECT(&chip11->psi), "memory",
+                             OBJECT(get_system_memory()), &error_abort);
     /* PSI can be configured to use 64k ESB pages on Power11 */
     object_property_set_int(OBJECT(&chip11->psi), "shift", XIVE_ESB_64K,
                             &error_fatal);
