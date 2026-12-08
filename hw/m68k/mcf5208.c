@@ -266,6 +266,7 @@ static void mcf_fec_init(MemoryRegion *sysmem, hwaddr base, DeviceState *intc)
     }
 
     s = SYS_BUS_DEVICE(dev);
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(sysmem), &error_abort);
     sysbus_realize_and_unref(s, &error_fatal);
     for (i = 0; i < FEC_NUM_IRQ; i++) {
         sysbus_connect_irq(s, i, qdev_get_gpio_in(intc, i + 36));

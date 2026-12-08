@@ -7,6 +7,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "qemu/log.h"
 #include "system/address-spaces.h"
 #include "hw/core/irq.h"
@@ -38,6 +39,7 @@ struct mcf_fec_state {
 
     MemoryRegion iomem;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     qemu_irq irq[FEC_NUM_IRQ];
     NICState *nic;
     NICConf conf;
@@ -649,11 +651,16 @@ static void mcf_fec_realize(DeviceState *dev, Error **errp)
 {
     mcf_fec_state *s = MCF_FEC_NET(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     s->nic = qemu_new_nic(&net_mcf_fec_info, &s->conf,
                           object_get_typename(OBJECT(dev)), dev->id,
                           &dev->mem_reentrancy_guard, s);
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
-    address_space_init(&s->dma_as, get_system_memory(), "mcf-fec");
+    address_space_init(&s->dma_as, s->dma_mr, "mcf-fec");
 }
 
 static void mcf_fec_unrealize(DeviceState *dev)
@@ -678,6 +685,8 @@ static void mcf_fec_instance_init(Object *obj)
 
 static const Property mcf_fec_properties[] = {
     DEFINE_NIC_PROPERTIES(mcf_fec_state, conf),
+    DEFINE_PROP_LINK("dma", mcf_fec_state, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void mcf_fec_class_init(ObjectClass *oc, const void *data)
