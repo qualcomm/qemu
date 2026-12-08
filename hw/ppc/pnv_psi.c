@@ -468,7 +468,7 @@ static void pnv_psi_realize(DeviceState *dev, Error **errp)
     pnv_psi_set_bar(psi, psi->bar | PSIHB_BAR_EN);
 
     qemu_register_reset(pnv_psi_reset_handler, dev);
-    address_space_init(&psi->as, get_system_memory(), "pnv-psi");
+    address_space_init(&psi->as, psi->memory, "pnv-psi");
 }
 
 static void pnv_psi_unrealize(DeviceState *dev)
@@ -501,6 +501,11 @@ static void pnv_psi_power8_realize(DeviceState *dev, Error **errp)
     PnvPsi *psi = PNV_PSI(dev);
     ICSState *ics = &PNV8_PSI(psi)->ics;
     unsigned int i;
+
+    if (!psi->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
 
     /* Create PSI interrupt control source */
     if (!object_property_set_int(OBJECT(ics), "nr-irqs", PSI_NUM_INTERRUPTS,
@@ -563,6 +568,8 @@ static int pnv_psi_dt_xscom(PnvXScomInterface *dev, void *fdt, int xscom_offset)
 static const Property pnv_psi_properties[] = {
     DEFINE_PROP_UINT64("bar", PnvPsi, bar, 0),
     DEFINE_PROP_UINT64("fsp-bar", PnvPsi, fsp_bar, 0),
+    DEFINE_PROP_LINK("memory", PnvPsi, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void pnv_psi_power8_class_init(ObjectClass *klass, const void *data)
@@ -871,6 +878,11 @@ static void pnv_psi_power9_realize(DeviceState *dev, Error **errp)
     PnvPsi *psi = PNV_PSI(dev);
     XiveSource *xsrc = &PNV9_PSI(psi)->source;
     int i;
+
+    if (!psi->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
 
     object_property_set_int(OBJECT(xsrc), "nr-irqs", PSIHB9_NUM_IRQS,
                             &error_fatal);
