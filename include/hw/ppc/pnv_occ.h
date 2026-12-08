@@ -46,6 +46,7 @@ struct PnvOCC {
 
     /* address space used to access the HOMER shared memory */
     AddressSpace as;
+    MemoryRegion *memory;
 
     /* OCC Misc interrupt */
     uint64_t occmisc;
