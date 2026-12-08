@@ -36,6 +36,7 @@
 */
 
 #include "qemu/osdep.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/module.h"
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
@@ -54,6 +55,7 @@ struct PCTestdev {
     MemoryRegion irq;
     MemoryRegion iomem;
     AddressSpace as;
+    MemoryRegion *memory;
     uint32_t ioport_data;
     char iomem_buf[IOMEM_LEN];
 };
@@ -196,7 +198,8 @@ static void testdev_realizefn(DeviceState *d, Error **errp)
     memory_region_add_subregion(io,  0xe8,       &dev->ioport_byte);
     memory_region_add_subregion(io,  0x2000,     &dev->irq);
     memory_region_add_subregion(mem, 0xff000000, &dev->iomem);
-    address_space_init(&dev->as, get_system_memory(), "pc-testdev");
+    address_space_init(&dev->as, dev->memory ?: get_system_memory(),
+                       "pc-testdev");
 }
 
 static void testdev_unrealizefn(DeviceState *d)
@@ -206,12 +209,18 @@ static void testdev_unrealizefn(DeviceState *d)
     address_space_destroy(&dev->as);
 }
 
+static const Property testdev_properties[] = {
+    DEFINE_PROP_LINK("memory", PCTestdev, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void testdev_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     dc->realize = testdev_realizefn;
+    device_class_set_props(dc, testdev_properties);
     dc->unrealize = testdev_unrealizefn;
 }
 
