@@ -61,6 +61,12 @@ void x86_cpu_apic_create(X86CPU *cpu, Error **errp)
 
     /* cpu must be set before realize, which validates the APIC ID */
     qdev_prop_set_uint32(DEVICE(cpu->apic_state), "id", cpu->apic_id);
+
+    /* userspace APIC accesses the VAPIC page through the CPU memory */
+    if (object_dynamic_cast(OBJECT(cpu->apic_state), "apic")) {
+        object_property_set_link(OBJECT(cpu->apic_state), "memory",
+                                 OBJECT(CPU(cpu)->memory), &error_abort);
+    }
 }
 
 void x86_cpu_apic_realize(X86CPU *cpu, Error **errp)
