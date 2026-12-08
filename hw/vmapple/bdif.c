@@ -10,6 +10,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/units.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -30,6 +31,7 @@ struct VMAppleBdifState {
     BlockBackend *root;
     MemoryRegion mmio;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
 };
 
 #define VMAPPLE_BDIF_SIZE   0x00200000
@@ -250,7 +252,12 @@ static void bdif_realize(DeviceState *dev, Error **errp)
 {
     VMAppleBdifState *s = VMAPPLE_BDIF(dev);
 
-    address_space_init(&s->dma_as, get_system_memory(), "vmapple-bdif");
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
+    address_space_init(&s->dma_as, s->dma_mr, "vmapple-bdif");
 }
 
 static void bdif_unrealize(DeviceState *dev)
@@ -263,6 +270,8 @@ static void bdif_unrealize(DeviceState *dev)
 static const Property bdif_properties[] = {
     DEFINE_PROP_DRIVE("aux", VMAppleBdifState, aux),
     DEFINE_PROP_DRIVE("root", VMAppleBdifState, root),
+    DEFINE_PROP_LINK("dma", VMAppleBdifState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void bdif_class_init(ObjectClass *klass, const void *data)
