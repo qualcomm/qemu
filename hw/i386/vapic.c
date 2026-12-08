@@ -10,6 +10,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/module.h"
 #include "exec/target_page.h"
 #include "system/system.h"
@@ -69,6 +71,7 @@ struct VAPICROMState {
     MemoryRegion io;
     MemoryRegion rom;
     AddressSpace as;
+    MemoryRegion *memory;
     uint32_t state;
     uint32_t rom_state_paddr;
     uint32_t rom_state_vaddr;
@@ -761,6 +764,11 @@ static void vapic_realize(DeviceState *dev, Error **errp)
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
     VAPICROMState *s = VAPIC(dev);
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->io, OBJECT(s), &vapic_ops, s, "kvmvapic", 2);
     memory_region_add_subregion(get_system_io(), VAPIC_IO_PORT, &s->io);
     sysbus_init_ioports(sbd, VAPIC_IO_PORT, 2);
@@ -768,7 +776,7 @@ static void vapic_realize(DeviceState *dev, Error **errp)
     option_rom[nb_option_roms].name = "kvmvapic.bin";
     option_rom[nb_option_roms].bootindex = -1;
     nb_option_roms++;
-    address_space_init(&s->as, get_system_memory(), "kvmvapic");
+    address_space_init(&s->as, s->memory, "kvmvapic");
 }
 
 static void vapic_unrealize(DeviceState *dev)
@@ -889,6 +897,11 @@ static const VMStateDescription vmstate_vapic = {
     }
 };
 
+static const Property vapic_properties[] = {
+    DEFINE_PROP_LINK("memory", VAPICROMState, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void vapic_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
@@ -896,6 +909,7 @@ static void vapic_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, vapic_reset);
     dc->vmsd    = &vmstate_vapic;
     dc->realize = vapic_realize;
+    device_class_set_props(dc, vapic_properties);
     dc->unrealize = vapic_unrealize;
 }
 
