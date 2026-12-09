@@ -74,8 +74,13 @@ tests += {
     'qemu_args': ['-cpu', 'v79'],
     'test_name': 'qfloat_ext-v79',
   },
-  'qfloat_v81.c': {'cflags': [cflags, '-mv81', '-mhvx', '-mhvx-ieee-fp'],
-                   'qemu_args': ['-cpu', 'v81']},
+  # Built with -O2 like qfloat_ext: at -O0 clang 23.1.x does not convert the
+  # high half of a spilled qf32 pair back from IEEE after the reload, so the
+  # test computes the wrong value.
+  'qfloat_v81.c': {
+    'cflags': [cflags, '-mv81', '-mhvx', '-mhvx-ieee-fp', '-O2'],
+    'qemu_args': ['-cpu', 'v81'],
+  },
   # HLX instructions use .word encodings.
   'hlx_abs_cmp.c': {'cflags': cflags, 'qemu_args': ['-cpu', 'v85']},
   'hlx_arith_h.c': {'cflags': cflags, 'qemu_args': ['-cpu', 'v85']},
