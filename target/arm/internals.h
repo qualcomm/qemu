@@ -1062,6 +1062,7 @@ void arm_cpu_do_transaction_failed(CPUState *cs, hwaddr physaddr,
                                    MMUAccessType access_type,
                                    int mmu_idx, MemTxAttrs attrs,
                                    MemTxResult response, uintptr_t retaddr);
+bool arm_qli_smccc_handle(ARMCPU *cpu);
 #endif
 
 /* Call any registered EL change hooks */

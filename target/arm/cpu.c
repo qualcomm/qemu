@@ -2513,6 +2513,7 @@ static const Property arm_cpu_properties[] = {
     DEFINE_PROP_BOOL("backcompat-cntfrq", ARMCPU, backcompat_cntfrq, false),
     DEFINE_PROP_BOOL("backcompat-pauth-default-use-qarma5", ARMCPU,
                       backcompat_pauth_default_use_qarma5, false),
+    DEFINE_PROP_BOOL("qcom-smccc", ARMCPU, qcom_smccc, false),
 };
 
 static const gchar *arm_gdb_arch_name(CPUState *cs)

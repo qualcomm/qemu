@@ -1033,6 +1033,9 @@ struct ArchCPU {
      */
     uint32_t psci_conduit;
 
+    /* Enable the QLI-specific EL1 SMC compatibility handler */
+    bool qcom_smccc;
+
     /* For v8M, initial value of the Secure VTOR */
     uint32_t init_svtor;
     /* For v8M, initial value of the Non-secure VTOR */
