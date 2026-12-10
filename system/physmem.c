@@ -147,14 +147,50 @@ struct AddressSpaceDispatch {
 };
 
 #define SUBPAGE_IDX(addr) ((addr) & ~TARGET_PAGE_MASK)
+
+/* A section mapped on the [start, end] offsets of a subpage */
+typedef struct SubpageSection {
+    uint32_t start;
+    uint32_t end;
+    uint16_t section;
+} SubpageSection;
+
+/* Most subpages only hold a few sections */
+#define SUBPAGE_INLINE_SECTIONS 4
+
 typedef struct subpage_t {
     MemoryRegion iomem;
     FlatView *fv;
     hwaddr base;
-    uint16_t sub_section[];
+    /* Sections sorted by offset, offsets not covered are unassigned */
+    SubpageSection *sections;
+    unsigned nr_sections;
+    unsigned nr_sections_alloc;
+    SubpageSection inline_sections[SUBPAGE_INLINE_SECTIONS];
 } subpage_t;
 
+
 #define PHYS_SECTION_UNASSIGNED 0
+
+static uint16_t subpage_find_section(subpage_t *subpage, hwaddr addr)
+{
+    uint32_t idx = SUBPAGE_IDX(addr);
+    unsigned lo = 0, hi = subpage->nr_sections;
+
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        SubpageSection *s = &subpage->sections[mid];
+
+        if (idx < s->start) {
+            hi = mid;
+        } else if (idx > s->end) {
+            lo = mid + 1;
+        } else {
+            return s->section;
+        }
+    }
+    return PHYS_SECTION_UNASSIGNED;
+}
 
 static void io_mem_init(void);
 static void memory_map_init(void);
@@ -356,7 +392,7 @@ static MemoryRegionSection *address_space_lookup_region(AddressSpaceDispatch *d,
     }
     if (resolve_subpage && section->mr->subpage) {
         subpage = container_of(section->mr, subpage_t, iomem);
-        section = &d->map.sections[subpage->sub_section[SUBPAGE_IDX(addr)]];
+        section = &d->map.sections[subpage_find_section(subpage, addr)];
     }
     return section;
 }
@@ -1349,6 +1385,9 @@ static void phys_section_destroy(MemoryRegion *mr)
     if (have_sub_page) {
         subpage_t *subpage = container_of(mr, subpage_t, iomem);
         object_unref(OBJECT(&subpage->iomem));
+        if (subpage->sections != subpage->inline_sections) {
+            g_free(subpage->sections);
+        }
         g_free(subpage);
     }
 }
@@ -2998,16 +3037,40 @@ static const MemoryRegionOps subpage_ops = {
 static int subpage_register(subpage_t *mmio, uint32_t start, uint32_t end,
                             uint16_t section)
 {
-    int idx, eidx;
+    unsigned pos = mmio->nr_sections;
 
     if (start >= TARGET_PAGE_SIZE || end >= TARGET_PAGE_SIZE)
         return -1;
-    idx = SUBPAGE_IDX(start);
-    eidx = SUBPAGE_IDX(end);
-    trace_subpage_register(mmio, start, end, idx, eidx, section);
-    for (; idx <= eidx; idx++) {
-        mmio->sub_section[idx] = section;
+    trace_subpage_register(mmio, start, end, SUBPAGE_IDX(start),
+                           SUBPAGE_IDX(end), section);
+
+    /* Sections are registered in address order, so this is usually a no-op */
+    while (pos > 0 && mmio->sections[pos - 1].start > start) {
+        pos--;
     }
+    /* Sections come from FlatView ranges, they never overlap */
+    assert(pos == 0 || mmio->sections[pos - 1].end < start);
+    assert(pos == mmio->nr_sections || end < mmio->sections[pos].start);
+
+    if (mmio->nr_sections == mmio->nr_sections_alloc) {
+        mmio->nr_sections_alloc *= 2;
+        if (mmio->sections == mmio->inline_sections) {
+            mmio->sections = g_new(SubpageSection, mmio->nr_sections_alloc);
+            memcpy(mmio->sections, mmio->inline_sections,
+                   sizeof(mmio->inline_sections));
+        } else {
+            mmio->sections = g_renew(SubpageSection, mmio->sections,
+                                     mmio->nr_sections_alloc);
+        }
+    }
+    memmove(&mmio->sections[pos + 1], &mmio->sections[pos],
+            (mmio->nr_sections - pos) * sizeof(SubpageSection));
+    mmio->sections[pos] = (SubpageSection) {
+        .start = start,
+        .end = end,
+        .section = section,
+    };
+    mmio->nr_sections++;
 
     return 0;
 }
@@ -3016,8 +3079,9 @@ static subpage_t *subpage_init(FlatView *fv, hwaddr base)
 {
     subpage_t *mmio;
 
-    /* mmio->sub_section is set to PHYS_SECTION_UNASSIGNED with g_malloc0 */
-    mmio = g_malloc0(sizeof(subpage_t) + TARGET_PAGE_SIZE * sizeof(uint16_t));
+    mmio = g_new0(subpage_t, 1);
+    mmio->sections = mmio->inline_sections;
+    mmio->nr_sections_alloc = SUBPAGE_INLINE_SECTIONS;
     mmio->fv = fv;
     mmio->base = base;
     memory_region_init_io(&mmio->iomem, NULL, &subpage_ops, mmio,
