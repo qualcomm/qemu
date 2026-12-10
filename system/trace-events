@@ -37,9 +37,9 @@ qemu_ram_alloc_shared(const char *name, size_t size, size_t max_size, int fd, vo
 
 subpage_register(void *subpage, uint32_t start, uint32_t end, int idx, int eidx, uint16_t section) "subpage %p start 0x%08x end 0x%08x idx 0x%08x eidx 0x%08x section %u"
 subpage_init(void *subpage, uint64_t base, uint64_t len) "subpage %p base 0x%08" PRIx64 " len 0x%08" PRIx64
-subpage_accepts(void *subpage, char access, unsigned len, uint64_t addr) "subpage %p %c len %u addr 0x%" PRIx64
-subpage_read(void *subpage, unsigned len, uint64_t addr) "subpage %p len %u addr 0x%" PRIx64
-subpage_write(void *subpage, unsigned len, uint64_t addr, uint64_t value) "subpage %p len %u addr 0x%" PRIx64 " value 0x%" PRIx64
+subpage_accepts(void *fv, char access, unsigned len, uint64_t addr) "fv %p %c len %u addr 0x%" PRIx64
+subpage_read(void *fv, unsigned len, uint64_t addr) "fv %p len %u addr 0x%" PRIx64
+subpage_write(void *fv, unsigned len, uint64_t addr, uint64_t value) "fv %p len %u addr 0x%" PRIx64 " value 0x%" PRIx64
 
 # cpus.c
 vm_stop_flush_all(int ret) "ret %d"

@@ -126,6 +126,8 @@ struct PhysPageEntry {
 
 typedef PhysPageEntry Node[P_L2_SIZE];
 
+typedef struct subpage_t subpage_t;
+
 typedef struct PhysPageMap {
     struct rcu_head rcu;
 
@@ -135,6 +137,8 @@ typedef struct PhysPageMap {
     unsigned nodes_nb_alloc;
     Node *nodes;
     MemoryRegionSection *sections;
+    /* Subpage mapped by each section, if the section maps a subpage */
+    subpage_t **subpages;
 } PhysPageMap;
 
 struct AddressSpaceDispatch {
@@ -144,6 +148,13 @@ struct AddressSpaceDispatch {
      */
     PhysPageEntry phys_map;
     PhysPageMap map;
+    /*
+     * I/O memory region covering the whole address space, mapped by the
+     * sections of all the subpages. Accesses are dispatched again to the
+     * FlatView, at the same address.
+     */
+    MemoryRegion subpage_mr;
+    bool subpage_mr_initialized;
 };
 
 #define SUBPAGE_IDX(addr) ((addr) & ~TARGET_PAGE_MASK)
@@ -158,16 +169,13 @@ typedef struct SubpageSection {
 /* Most subpages only hold a few sections */
 #define SUBPAGE_INLINE_SECTIONS 4
 
-typedef struct subpage_t {
-    MemoryRegion iomem;
-    FlatView *fv;
-    hwaddr base;
+struct subpage_t {
     /* Sections sorted by offset, offsets not covered are unassigned */
     SubpageSection *sections;
     unsigned nr_sections;
     unsigned nr_sections_alloc;
     SubpageSection inline_sections[SUBPAGE_INLINE_SECTIONS];
-} subpage_t;
+};
 
 
 #define PHYS_SECTION_UNASSIGNED 0
@@ -391,7 +399,7 @@ static MemoryRegionSection *address_space_lookup_region(AddressSpaceDispatch *d,
         qatomic_set(&d->mru_section, section);
     }
     if (resolve_subpage && section->mr->subpage) {
-        subpage = container_of(section->mr, subpage_t, iomem);
+        subpage = d->map.subpages[section - d->map.sections];
         section = &d->map.sections[subpage_find_section(subpage, addr)];
     }
     return section;
@@ -1361,7 +1369,8 @@ uint64_t physical_memory_set_dirty_lebitmap(unsigned long *bitmap,
 
 static int subpage_register(subpage_t *mmio, uint32_t start, uint32_t end,
                             uint16_t section);
-static subpage_t *subpage_init(FlatView *fv, hwaddr base);
+static subpage_t *subpage_init(hwaddr base);
+static const MemoryRegionOps subpage_ops;
 
 static uint16_t phys_section_add(PhysPageMap *map,
                                  MemoryRegionSection *section)
@@ -1370,21 +1379,20 @@ static uint16_t phys_section_add(PhysPageMap *map,
         map->sections_nb_alloc = MAX(map->sections_nb_alloc * 2, 16);
         map->sections = g_renew(MemoryRegionSection, map->sections,
                                 map->sections_nb_alloc);
+        map->subpages = g_renew(subpage_t *, map->subpages,
+                                map->sections_nb_alloc);
     }
     map->sections[map->sections_nb] = *section;
+    map->subpages[map->sections_nb] = NULL;
     memory_region_ref(section->mr);
     return map->sections_nb++;
 }
 
-static void phys_section_destroy(MemoryRegion *mr)
+static void phys_section_destroy(MemoryRegion *mr, subpage_t *subpage)
 {
-    bool have_sub_page = mr->subpage;
-
     memory_region_unref(mr);
 
-    if (have_sub_page) {
-        subpage_t *subpage = container_of(mr, subpage_t, iomem);
-        object_unref(OBJECT(&subpage->iomem));
+    if (subpage) {
         if (subpage->sections != subpage->inline_sections) {
             g_free(subpage->sections);
         }
@@ -1396,9 +1404,10 @@ static void phys_sections_free(PhysPageMap *map)
 {
     while (map->sections_nb > 0) {
         MemoryRegionSection *section = &map->sections[--map->sections_nb];
-        phys_section_destroy(section->mr);
+        phys_section_destroy(section->mr, map->subpages[map->sections_nb]);
     }
     g_free(map->sections);
+    g_free(map->subpages);
     g_free(map->nodes);
 }
 
@@ -1418,13 +1427,23 @@ static void register_subpage(FlatView *fv, MemoryRegionSection *section)
     assert(existing->mr->subpage || existing->mr == &io_mem_unassigned);
 
     if (!(existing->mr->subpage)) {
-        subpage = subpage_init(fv, base);
+        uint16_t subpage_section;
+
+        if (!d->subpage_mr_initialized) {
+            memory_region_init_io(&d->subpage_mr, NULL, &subpage_ops, fv,
+                                  NULL, UINT64_MAX);
+            d->subpage_mr.subpage = true;
+            d->subpage_mr_initialized = true;
+        }
+        subpage = subpage_init(base);
         subsection.fv = fv;
-        subsection.mr = &subpage->iomem;
-        phys_page_set(d, base >> TARGET_PAGE_BITS, 1,
-                      phys_section_add(&d->map, &subsection));
+        subsection.mr = &d->subpage_mr;
+        subsection.offset_within_region = base;
+        subpage_section = phys_section_add(&d->map, &subsection);
+        d->map.subpages[subpage_section] = subpage;
+        phys_page_set(d, base >> TARGET_PAGE_BITS, 1, subpage_section);
     } else {
-        subpage = container_of(existing->mr, subpage_t, iomem);
+        subpage = d->map.subpages[existing - d->map.sections];
     }
     start = section->offset_within_address_space & ~TARGET_PAGE_MASK;
     end = start + int128_get64(section->size) - 1;
@@ -2987,12 +3006,12 @@ static bool flatview_access_valid(FlatView *fv, hwaddr addr, hwaddr len,
 static MemTxResult subpage_read(void *opaque, hwaddr addr, uint64_t *data,
                                 unsigned len, MemTxAttrs attrs)
 {
-    subpage_t *subpage = opaque;
+    FlatView *fv = opaque;
     uint8_t buf[8];
     MemTxResult res;
 
-    trace_subpage_read(subpage, len, addr);
-    res = flatview_read(subpage->fv, addr + subpage->base, attrs, buf, len);
+    trace_subpage_read(fv, len, addr);
+    res = flatview_read(fv, addr, attrs, buf, len);
     if (res) {
         return res;
     }
@@ -3003,24 +3022,23 @@ static MemTxResult subpage_read(void *opaque, hwaddr addr, uint64_t *data,
 static MemTxResult subpage_write(void *opaque, hwaddr addr,
                                  uint64_t value, unsigned len, MemTxAttrs attrs)
 {
-    subpage_t *subpage = opaque;
+    FlatView *fv = opaque;
     uint8_t buf[8];
 
-    trace_subpage_write(subpage, len, addr, value);
+    trace_subpage_write(fv, len, addr, value);
     stn_p(buf, len, value);
-    return flatview_write(subpage->fv, addr + subpage->base, attrs, buf, len);
+    return flatview_write(fv, addr, attrs, buf, len);
 }
 
 static bool subpage_accepts(void *opaque, hwaddr addr,
                             unsigned len, bool is_write,
                             MemTxAttrs attrs)
 {
-    subpage_t *subpage = opaque;
+    FlatView *fv = opaque;
 
-    trace_subpage_accepts(subpage, is_write ? 'w' : 'r', len, addr);
+    trace_subpage_accepts(fv, is_write ? 'w' : 'r', len, addr);
 
-    return flatview_access_valid(subpage->fv, addr + subpage->base,
-                                 len, is_write, attrs);
+    return flatview_access_valid(fv, addr, len, is_write, attrs);
 }
 
 static const MemoryRegionOps subpage_ops = {
@@ -3075,18 +3093,13 @@ static int subpage_register(subpage_t *mmio, uint32_t start, uint32_t end,
     return 0;
 }
 
-static subpage_t *subpage_init(FlatView *fv, hwaddr base)
+static subpage_t *subpage_init(hwaddr base)
 {
     subpage_t *mmio;
 
     mmio = g_new0(subpage_t, 1);
     mmio->sections = mmio->inline_sections;
     mmio->nr_sections_alloc = SUBPAGE_INLINE_SECTIONS;
-    mmio->fv = fv;
-    mmio->base = base;
-    memory_region_init_io(&mmio->iomem, NULL, &subpage_ops, mmio,
-                          NULL, TARGET_PAGE_SIZE);
-    mmio->iomem.subpage = true;
     trace_subpage_init(mmio, base, TARGET_PAGE_SIZE);
 
     return mmio;
@@ -3131,6 +3144,9 @@ AddressSpaceDispatch *address_space_dispatch_new(FlatView *fv)
 void address_space_dispatch_free(AddressSpaceDispatch *d)
 {
     phys_sections_free(&d->map);
+    if (d->subpage_mr_initialized) {
+        object_unref(OBJECT(&d->subpage_mr));
+    }
     g_free(d);
 }
 
