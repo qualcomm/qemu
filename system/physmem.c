@@ -1382,16 +1382,19 @@ static uint16_t phys_section_add(PhysPageMap *map,
         map->subpages = g_renew(subpage_t *, map->subpages,
                                 map->sections_nb_alloc);
     }
+    /*
+     * No reference is taken on the memory region: sections either map the
+     * memory region of a range of the FlatView owning the dispatch, which
+     * holds a reference on it until the dispatch is freed, or memory regions
+     * without owner (unassigned, subpages).
+     */
     map->sections[map->sections_nb] = *section;
     map->subpages[map->sections_nb] = NULL;
-    memory_region_ref(section->mr);
     return map->sections_nb++;
 }
 
-static void phys_section_destroy(MemoryRegion *mr, subpage_t *subpage)
+static void subpage_free(subpage_t *subpage)
 {
-    memory_region_unref(mr);
-
     if (subpage) {
         if (subpage->sections != subpage->inline_sections) {
             g_free(subpage->sections);
@@ -1403,8 +1406,7 @@ static void phys_section_destroy(MemoryRegion *mr, subpage_t *subpage)
 static void phys_sections_free(PhysPageMap *map)
 {
     while (map->sections_nb > 0) {
-        MemoryRegionSection *section = &map->sections[--map->sections_nb];
-        phys_section_destroy(section->mr, map->subpages[map->sections_nb]);
+        subpage_free(map->subpages[--map->sections_nb]);
     }
     g_free(map->sections);
     g_free(map->subpages);
