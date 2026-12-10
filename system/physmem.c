@@ -127,6 +127,7 @@ struct PhysPageEntry {
 typedef PhysPageEntry Node[P_L2_SIZE];
 
 typedef struct subpage_t subpage_t;
+typedef struct SubpageChunk SubpageChunk;
 
 typedef struct PhysPageMap {
     struct rcu_head rcu;
@@ -139,6 +140,8 @@ typedef struct PhysPageMap {
     MemoryRegionSection *sections;
     /* Subpage mapped by each section, if the section maps a subpage */
     subpage_t **subpages;
+    /* Storage of the subpages */
+    SubpageChunk *subpage_chunks;
 } PhysPageMap;
 
 struct AddressSpaceDispatch {
@@ -175,6 +178,15 @@ struct subpage_t {
     unsigned nr_sections;
     unsigned nr_sections_alloc;
     SubpageSection inline_sections[SUBPAGE_INLINE_SECTIONS];
+};
+
+/* Subpages are allocated by chunks, and freed with their dispatch */
+#define SUBPAGE_CHUNK_SIZE 256
+
+struct SubpageChunk {
+    SubpageChunk *next;
+    unsigned used;
+    subpage_t subpages[SUBPAGE_CHUNK_SIZE];
 };
 
 
@@ -1369,7 +1381,7 @@ uint64_t physical_memory_set_dirty_lebitmap(unsigned long *bitmap,
 
 static int subpage_register(subpage_t *mmio, uint32_t start, uint32_t end,
                             uint16_t section);
-static subpage_t *subpage_init(hwaddr base);
+static subpage_t *subpage_init(PhysPageMap *map, hwaddr base);
 static const MemoryRegionOps subpage_ops;
 
 static uint16_t phys_section_add(PhysPageMap *map,
@@ -1393,21 +1405,26 @@ static uint16_t phys_section_add(PhysPageMap *map,
     return map->sections_nb++;
 }
 
-static void subpage_free(subpage_t *subpage)
+static void subpages_free(PhysPageMap *map)
 {
-    if (subpage) {
-        if (subpage->sections != subpage->inline_sections) {
-            g_free(subpage->sections);
+    while (map->subpage_chunks) {
+        SubpageChunk *chunk = map->subpage_chunks;
+
+        for (unsigned i = 0; i < chunk->used; i++) {
+            subpage_t *subpage = &chunk->subpages[i];
+
+            if (subpage->sections != subpage->inline_sections) {
+                g_free(subpage->sections);
+            }
         }
-        g_free(subpage);
+        map->subpage_chunks = chunk->next;
+        g_free(chunk);
     }
 }
 
 static void phys_sections_free(PhysPageMap *map)
 {
-    while (map->sections_nb > 0) {
-        subpage_free(map->subpages[--map->sections_nb]);
-    }
+    subpages_free(map);
     g_free(map->sections);
     g_free(map->subpages);
     g_free(map->nodes);
@@ -1437,7 +1454,7 @@ static void register_subpage(FlatView *fv, MemoryRegionSection *section)
             d->subpage_mr.subpage = true;
             d->subpage_mr_initialized = true;
         }
-        subpage = subpage_init(base);
+        subpage = subpage_init(&d->map, base);
         subsection.fv = fv;
         subsection.mr = &d->subpage_mr;
         subsection.offset_within_region = base;
@@ -3162,12 +3179,20 @@ static int subpage_register(subpage_t *mmio, uint32_t start, uint32_t end,
     return 0;
 }
 
-static subpage_t *subpage_init(hwaddr base)
+static subpage_t *subpage_init(PhysPageMap *map, hwaddr base)
 {
+    SubpageChunk *chunk = map->subpage_chunks;
     subpage_t *mmio;
 
-    mmio = g_new0(subpage_t, 1);
+    if (!chunk || chunk->used == SUBPAGE_CHUNK_SIZE) {
+        chunk = g_new(SubpageChunk, 1);
+        chunk->next = map->subpage_chunks;
+        chunk->used = 0;
+        map->subpage_chunks = chunk;
+    }
+    mmio = &chunk->subpages[chunk->used++];
     mmio->sections = mmio->inline_sections;
+    mmio->nr_sections = 0;
     mmio->nr_sections_alloc = SUBPAGE_INLINE_SECTIONS;
     trace_subpage_init(mmio, base, TARGET_PAGE_SIZE);
 
