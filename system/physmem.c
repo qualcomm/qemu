@@ -158,6 +158,9 @@ struct AddressSpaceDispatch {
      */
     MemoryRegion subpage_mr;
     bool subpage_mr_initialized;
+    /* Subpage of the highest page registered so far */
+    subpage_t *last_subpage;
+    hwaddr last_subpage_base;
 };
 
 #define SUBPAGE_IDX(addr) ((addr) & ~TARGET_PAGE_MASK)
@@ -1430,22 +1433,43 @@ static void phys_sections_free(PhysPageMap *map)
     g_free(map->nodes);
 }
 
+/* Find the subpage of a page, if any */
+static subpage_t *find_subpage(AddressSpaceDispatch *d, hwaddr base)
+{
+    MemoryRegionSection *existing;
+
+    if (d->last_subpage) {
+        if (base == d->last_subpage_base) {
+            return d->last_subpage;
+        }
+        /*
+         * Sections are registered in address order, so pages above the last
+         * page with a subpage are not mapped yet.
+         */
+        if (base > d->last_subpage_base) {
+            return NULL;
+        }
+    }
+
+    existing = phys_page_find(d, base);
+    assert(existing->mr->subpage || existing->mr == &io_mem_unassigned);
+    return existing->mr->subpage ? d->map.subpages[existing - d->map.sections]
+                                 : NULL;
+}
+
 static void register_subpage(FlatView *fv, MemoryRegionSection *section)
 {
     AddressSpaceDispatch *d = flatview_to_dispatch(fv);
-    subpage_t *subpage;
     hwaddr base = section->offset_within_address_space
         & TARGET_PAGE_MASK;
-    MemoryRegionSection *existing = phys_page_find(d, base);
+    subpage_t *subpage = find_subpage(d, base);
     MemoryRegionSection subsection = {
         .offset_within_address_space = base,
         .size = int128_make64(TARGET_PAGE_SIZE),
     };
     hwaddr start, end;
 
-    assert(existing->mr->subpage || existing->mr == &io_mem_unassigned);
-
-    if (!(existing->mr->subpage)) {
+    if (!subpage) {
         uint16_t subpage_section;
 
         if (!d->subpage_mr_initialized) {
@@ -1461,8 +1485,10 @@ static void register_subpage(FlatView *fv, MemoryRegionSection *section)
         subpage_section = phys_section_add(&d->map, &subsection);
         d->map.subpages[subpage_section] = subpage;
         phys_page_set(d, base >> TARGET_PAGE_BITS, 1, subpage_section);
-    } else {
-        subpage = d->map.subpages[existing - d->map.sections];
+        if (!d->last_subpage || base > d->last_subpage_base) {
+            d->last_subpage = subpage;
+            d->last_subpage_base = base;
+        }
     }
     start = section->offset_within_address_space & ~TARGET_PAGE_MASK;
     end = start + int128_get64(section->size) - 1;
