@@ -7,6 +7,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qemu/bswap.h"
 #include "qemu/log.h"
 #include "trace.h"
 #include "cpu.h"
@@ -22,6 +23,7 @@
 #include "exec/translation-block.h"
 #include "hw/core/irq.h"
 #include "system/cpu-timers.h"
+#include "system/memory.h"
 #include "exec/icount.h"
 #include "system/kvm.h"
 #include "system/tcg.h"
@@ -9608,6 +9610,114 @@ static void tcg_handle_semihosting(CPUState *cs)
 }
 #endif
 
+static bool arm_qli_smccc_write32(ARMCPU *cpu, uint64_t addr, uint32_t value)
+{
+    MemTxAttrs attrs = MEMTXATTRS_UNSPECIFIED;
+    uint8_t data[sizeof(value)];
+    MemTxResult result;
+
+    stl_le_p(data, value);
+    result = address_space_write(cpu_get_address_space(CPU(cpu), ARMASIdx_NS),
+                                 addr, attrs, data, sizeof(data));
+    return result == MEMTX_OK;
+}
+
+bool arm_qli_smccc_handle(ARMCPU *cpu)
+{
+    CPUARMState *env = &cpu->env;
+
+    if (!cpu->qcom_smccc) {
+        return false;
+    }
+
+    if (cpu->psci_conduit != QEMU_PSCI_CONDUIT_SMC ||
+        !is_a64(env) || arm_current_el(env) != 1 ||
+        arm_feature(env, ARM_FEATURE_EL3)) {
+        return false;
+    }
+
+    uint64_t fid = env->xregs[0];
+    unsigned int owner = (fid >> 24) & 0x3f;
+    unsigned int service = (fid >> 8) & 0xff;
+    unsigned int function = fid & 0xff;
+
+    if (fid == UINT64_C(0x80000000)) {
+        env->xregs[0] = UINT64_C(0x10001);
+        env->xregs[1] = 0;
+        return true;
+    }
+
+    if (owner != 2) {
+        return false;
+    }
+
+    if ((service == 6 && function == 1) ||
+        (service == 2 && function == 7)) {
+        env->xregs[0] = 0;
+        env->xregs[1] = 1;
+        return true;
+    }
+
+    if (service == 0x24 && function == 4) {
+        env->xregs[0] = 0;
+        env->xregs[1] = 1;
+        env->xregs[2] = 982;
+        return true;
+    }
+
+    if ((service == 1 && (function == 9 || function == 0xa)) ||
+        (service == 2 && (function == 1 || function == 2)) ||
+        (service == 0xc && function >= 0x1c && function <= 0x1e)) {
+        env->xregs[0] = 0;
+        env->xregs[1] = 0;
+        return true;
+    }
+
+    if (service == 2 && function == 5) {
+        uint64_t pas_id = env->xregs[2];
+        bool writes_ok = true;
+
+        if (pas_id == UINT64_C(0x12)) {
+            writes_ok = arm_qli_smccc_write32(cpu, UINT64_C(0x17d0e000), 0) &&
+                        arm_qli_smccc_write32(cpu, UINT64_C(0x26300400), 1) &&
+                        arm_qli_smccc_write32(cpu, UINT64_C(0x26300404), 1);
+        } else if (pas_id == UINT64_C(0x1e)) {
+            writes_ok = arm_qli_smccc_write32(cpu, UINT64_C(0x17d0e008), 0) &&
+                        arm_qli_smccc_write32(cpu, UINT64_C(0x2a300400), 1) &&
+                        arm_qli_smccc_write32(cpu, UINT64_C(0x2a300404), 1);
+        } else {
+            env->xregs[0] = UINT64_MAX;
+            return true;
+        }
+
+        env->xregs[0] = writes_ok ? 0 : UINT64_MAX;
+        env->xregs[1] = 0;
+        return true;
+    }
+
+    if (service == 2 && function == 6) {
+        uint64_t pas_id = env->xregs[2];
+        uint64_t reset_addr;
+
+        if (pas_id == UINT64_C(0x12)) {
+            reset_addr = UINT64_C(0x17d0e010);
+        } else if (pas_id == UINT64_C(0x1e)) {
+            reset_addr = UINT64_C(0x17d0e018);
+        } else {
+            env->xregs[0] = UINT64_MAX;
+            return true;
+        }
+
+        bool write_ok = arm_qli_smccc_write32(cpu, reset_addr, 0);
+
+        env->xregs[0] = write_ok ? 0 : UINT64_MAX;
+        env->xregs[1] = 0;
+        return true;
+    }
+
+    return false;
+}
+
 /*
  * Handle a CPU exception for A and R profile CPUs.
  * Do any appropriate logging, handle PSCI calls, and then hand off
@@ -9638,7 +9748,9 @@ void arm_cpu_do_interrupt(CPUState *cs)
     }
 
     if (tcg_enabled() && arm_is_psci_call(cpu, cs->exception_index)) {
-        arm_handle_psci_call(cpu);
+        if (!arm_qli_smccc_handle(cpu)) {
+            arm_handle_psci_call(cpu);
+        }
         qemu_log_mask(CPU_LOG_INT, "...handled as PSCI call\n");
         qemu_plugin_vcpu_hostcall_cb(cs, last_pc);
         return;
