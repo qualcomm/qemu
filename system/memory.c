@@ -593,7 +593,24 @@ static AddressSpace *memory_region_to_address_space(MemoryRegion *mr)
 /* Render a memory region into the global view.  Ranges in @view obscure
  * ranges in @mr.
  */
-static void render_memory_region(FlatView *view,
+/*
+ * A range of a terminating memory region, as seen from the root of a FlatView
+ * being rendered. Ranges are numbered in rendering order: where ranges
+ * overlap, the one with the lowest rank is visible.
+ */
+typedef struct RenderRange {
+    FlatRange fr;
+    unsigned rank;
+} RenderRange;
+
+typedef struct RenderState {
+    RenderRange *ranges;
+    unsigned nr;
+    unsigned nr_allocated;
+} RenderState;
+
+/* Collect the ranges of the terminating regions of a memory region tree */
+static void render_memory_region(RenderState *rs,
                                  MemoryRegion *mr,
                                  Int128 base,
                                  AddrRange clip,
@@ -602,11 +619,7 @@ static void render_memory_region(FlatView *view,
                                  bool unmergeable)
 {
     MemoryRegion *subregion;
-    unsigned i;
-    hwaddr offset_in_region;
-    Int128 remain;
-    Int128 now;
-    FlatRange fr;
+    RenderRange *rr;
     AddrRange tmp;
 
     if (!mr->enabled) {
@@ -629,14 +642,14 @@ static void render_memory_region(FlatView *view,
     if (mr->alias) {
         int128_subfrom(&base, int128_make64(mr->alias->addr));
         int128_subfrom(&base, int128_make64(mr->alias_offset));
-        render_memory_region(view, mr->alias, base, clip,
+        render_memory_region(rs, mr->alias, base, clip,
                              readonly, nonvolatile, unmergeable);
         return;
     }
 
     /* Render subregions in priority order. */
     QTAILQ_FOREACH(subregion, &mr->subregions, subregions_link) {
-        render_memory_region(view, subregion, base, clip,
+        render_memory_region(rs, subregion, base, clip,
                              readonly, nonvolatile, unmergeable);
     }
 
@@ -644,44 +657,148 @@ static void render_memory_region(FlatView *view,
         return;
     }
 
-    offset_in_region = int128_get64(int128_sub(clip.start, base));
-    base = clip.start;
-    remain = clip.size;
+    if (rs->nr == rs->nr_allocated) {
+        rs->nr_allocated = MAX(2 * rs->nr, 16);
+        rs->ranges = g_renew(RenderRange, rs->ranges, rs->nr_allocated);
+    }
+    rr = &rs->ranges[rs->nr];
+    rr->rank = rs->nr++;
+    rr->fr = (FlatRange) {
+        .mr = mr,
+        .offset_in_region = int128_get64(int128_sub(clip.start, base)),
+        .addr = clip,
+        .dirty_log_mask = memory_region_get_dirty_log_mask(mr),
+        .romd_mode = mr->romd_mode,
+        .readonly = readonly,
+        .nonvolatile = nonvolatile,
+        .unmergeable = unmergeable,
+    };
+}
 
-    fr.mr = mr;
-    fr.dirty_log_mask = memory_region_get_dirty_log_mask(mr);
-    fr.romd_mode = mr->romd_mode;
-    fr.readonly = readonly;
-    fr.nonvolatile = nonvolatile;
-    fr.unmergeable = unmergeable;
+static int render_range_cmp(const void *a, const void *b)
+{
+    const RenderRange *ra = a;
+    const RenderRange *rb = b;
 
-    /* Render the region itself into any gaps left by the current view. */
-    for (i = 0; i < view->nr && int128_nz(remain); ++i) {
-        if (int128_ge(base, addrrange_end(view->ranges[i].addr))) {
+    if (int128_lt(ra->fr.addr.start, rb->fr.addr.start)) {
+        return -1;
+    }
+    if (int128_gt(ra->fr.addr.start, rb->fr.addr.start)) {
+        return 1;
+    }
+    return ra->rank < rb->rank ? -1 : ra->rank > rb->rank;
+}
+
+/* Min-heap of render ranges, ordered by rank */
+static void render_heap_push(RenderRange **heap, unsigned *nr, RenderRange *rr)
+{
+    unsigned i = (*nr)++;
+
+    while (i > 0 && heap[(i - 1) / 2]->rank > rr->rank) {
+        heap[i] = heap[(i - 1) / 2];
+        i = (i - 1) / 2;
+    }
+    heap[i] = rr;
+}
+
+static void render_heap_pop(RenderRange **heap, unsigned *nr)
+{
+    RenderRange *last = heap[--(*nr)];
+    unsigned i = 0;
+
+    for (;;) {
+        unsigned child = 2 * i + 1;
+
+        if (child >= *nr) {
+            break;
+        }
+        if (child + 1 < *nr && heap[child + 1]->rank < heap[child]->rank) {
+            child++;
+        }
+        if (last->rank <= heap[child]->rank) {
+            break;
+        }
+        heap[i] = heap[child];
+        i = child;
+    }
+    heap[i] = last;
+}
+
+/* Append the [start, end) part of a render range to a FlatView */
+static void flatview_append(FlatView *view, RenderRange *rr, RenderRange **last,
+                            Int128 start, Int128 end)
+{
+    FlatRange fr = rr->fr;
+
+    if (*last == rr &&
+        int128_eq(addrrange_end(view->ranges[view->nr - 1].addr), start)) {
+        /* Contiguous part of the same range */
+        int128_addto(&view->ranges[view->nr - 1].addr.size,
+                     int128_sub(end, start));
+        return;
+    }
+
+    fr.offset_in_region += int128_get64(int128_sub(start, rr->fr.addr.start));
+    fr.addr = addrrange_make(start, int128_sub(end, start));
+    flatview_insert(view, view->nr, &fr);
+    *last = rr;
+}
+
+/*
+ * Build the FlatView ranges from the render ranges: each address is mapped by
+ * the range with the lowest rank covering it. Sweep the address space from
+ * the lowest address, keeping the ranges covering the current address in a
+ * heap ordered by rank.
+ */
+static void flatview_render(FlatView *view, RenderState *rs)
+{
+    g_autofree RenderRange **heap = NULL;
+    RenderRange *last = NULL;
+    unsigned heap_nr = 0, next = 0;
+    Int128 pos;
+
+    if (!rs->nr) {
+        return;
+    }
+
+    qsort(rs->ranges, rs->nr, sizeof(*rs->ranges), render_range_cmp);
+    heap = g_new(RenderRange *, rs->nr);
+    pos = rs->ranges[0].fr.addr.start;
+
+    while (next < rs->nr || heap_nr) {
+        RenderRange *top;
+        Int128 end;
+
+        /* Add the ranges starting at the current address */
+        while (next < rs->nr &&
+               int128_le(rs->ranges[next].fr.addr.start, pos)) {
+            render_heap_push(heap, &heap_nr, &rs->ranges[next++]);
+        }
+
+        /* Drop the ranges ending before the current address */
+        while (heap_nr && int128_le(addrrange_end(heap[0]->fr.addr), pos)) {
+            render_heap_pop(heap, &heap_nr);
+        }
+
+        if (!heap_nr) {
+            /* Nothing mapped here, skip to the next range */
+            if (next < rs->nr) {
+                pos = rs->ranges[next].fr.addr.start;
+            }
             continue;
         }
-        if (int128_lt(base, view->ranges[i].addr.start)) {
-            now = int128_min(remain,
-                             int128_sub(view->ranges[i].addr.start, base));
-            fr.offset_in_region = offset_in_region;
-            fr.addr = addrrange_make(base, now);
-            flatview_insert(view, i, &fr);
-            ++i;
-            int128_addto(&base, now);
-            offset_in_region += int128_get64(now);
-            int128_subfrom(&remain, now);
+
+        /*
+         * The range with the lowest rank is visible until it ends, or until
+         * the next range starts, as it may have a lower rank.
+         */
+        top = heap[0];
+        end = addrrange_end(top->fr.addr);
+        if (next < rs->nr && int128_lt(rs->ranges[next].fr.addr.start, end)) {
+            end = rs->ranges[next].fr.addr.start;
         }
-        now = int128_sub(int128_min(int128_add(base, remain),
-                                    addrrange_end(view->ranges[i].addr)),
-                         base);
-        int128_addto(&base, now);
-        offset_in_region += int128_get64(now);
-        int128_subfrom(&remain, now);
-    }
-    if (int128_nz(remain)) {
-        fr.offset_in_region = offset_in_region;
-        fr.addr = addrrange_make(base, remain);
-        flatview_insert(view, i, &fr);
+        flatview_append(view, top, &last, pos, end);
+        pos = end;
     }
 }
 
@@ -753,9 +870,13 @@ static FlatView *generate_memory_topology(MemoryRegion *mr)
     view = flatview_new(mr);
 
     if (mr) {
-        render_memory_region(view, mr, int128_zero(),
+        RenderState rs = {};
+
+        render_memory_region(&rs, mr, int128_zero(),
                              addrrange_make(int128_zero(), int128_2_64()),
                              false, false, false);
+        flatview_render(view, &rs);
+        g_free(rs.ranges);
     }
     flatview_simplify(view);
 
