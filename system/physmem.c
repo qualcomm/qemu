@@ -1851,13 +1851,86 @@ static void *file_ram_alloc(RAMBlock *block,
 }
 #endif
 
-static int ram_addr_cmp(const void *a, const void *b)
-{
-    ram_addr_t ra = *(const ram_addr_t *)a;
-    ram_addr_t rb = *(const ram_addr_t *)b;
+/*
+ * Ranges of the RAM blocks in the ram_addr_t space, sorted by offset.
+ * Protected by the ramlist lock.
+ */
+typedef struct RAMBlockRange {
+    ram_addr_t start;
+    ram_addr_t end;
+} RAMBlockRange;
 
-    return ra < rb ? -1 : ra > rb;
+static RAMBlockRange *ram_block_ranges;
+static size_t ram_block_ranges_nb;
+static size_t ram_block_ranges_nb_alloc;
+
+/*
+ * Offset where a block following a block ending at end may start.
+ * Align blocks to start on a 'long' in the bitmap which makes the bitmap
+ * sync'ing take the fast path.
+ */
+static ram_addr_t ram_block_candidate(ram_addr_t end)
+{
+    return ROUND_UP(end, BITS_PER_LONG << TARGET_PAGE_BITS);
 }
+
+/* Start of the range at index idx, or the end of the ram_addr_t space */
+static ram_addr_t ram_block_ranges_start(size_t idx)
+{
+    return idx < ram_block_ranges_nb ? ram_block_ranges[idx].start
+                                     : RAM_ADDR_MAX;
+}
+
+/* Index of the first range starting at or after addr */
+static size_t ram_block_ranges_lower_bound(ram_addr_t addr)
+{
+    size_t lo = 0, hi = ram_block_ranges_nb;
+
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+
+        if (ram_block_ranges[mid].start >= addr) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return lo;
+}
+
+static void ram_block_ranges_insert(RAMBlock *block)
+{
+    size_t pos = ram_block_ranges_lower_bound(block->offset);
+
+    /* RAM blocks never overlap */
+    assert(pos == 0 || ram_block_ranges[pos - 1].end <= block->offset);
+    assert(block->offset + block->max_length <= ram_block_ranges_start(pos));
+
+    if (ram_block_ranges_nb == ram_block_ranges_nb_alloc) {
+        ram_block_ranges_nb_alloc = MAX(ram_block_ranges_nb_alloc * 2, 16);
+        ram_block_ranges = g_renew(RAMBlockRange, ram_block_ranges,
+                                   ram_block_ranges_nb_alloc);
+    }
+    memmove(&ram_block_ranges[pos + 1], &ram_block_ranges[pos],
+            (ram_block_ranges_nb - pos) * sizeof(RAMBlockRange));
+    ram_block_ranges[pos] = (RAMBlockRange) {
+        .start = block->offset,
+        .end = block->offset + block->max_length,
+    };
+    ram_block_ranges_nb++;
+}
+
+static void ram_block_ranges_remove(RAMBlock *block)
+{
+    size_t pos = ram_block_ranges_lower_bound(block->offset);
+
+    assert(pos < ram_block_ranges_nb &&
+           ram_block_ranges[pos].start == block->offset);
+    memmove(&ram_block_ranges[pos], &ram_block_ranges[pos + 1],
+            (ram_block_ranges_nb - pos - 1) * sizeof(RAMBlockRange));
+    ram_block_ranges_nb--;
+}
+
 
 /* Allocate space within the ram_addr_t space that governs the
  * dirty bitmaps.
@@ -1867,8 +1940,7 @@ static ram_addr_t find_ram_offset(ram_addr_t size)
 {
     RAMBlock *block;
     ram_addr_t offset = RAM_ADDR_MAX, mingap = RAM_ADDR_MAX;
-    g_autofree ram_addr_t *starts = NULL;
-    size_t nb_blocks = 0, i = 0;
+    size_t i, next_idx = 0, nb_mingap = 0;
 
     assert(size != 0); /* it would hand out same offset multiple times */
 
@@ -1877,55 +1949,48 @@ static ram_addr_t find_ram_offset(ram_addr_t size)
     }
 
     /*
-     * Sort the blocks start offsets, so that the block following a
-     * candidate can be found by binary search, instead of walking the
-     * whole list for each candidate.
+     * Look for the smallest gap able to hold the block, so that we avoid
+     * fragmentation. The blocks are walked in offset order: as they never
+     * overlap, the candidate offsets are increasing, and the closest block
+     * following each candidate is found by walking the ranges once.
      */
-    RAMBLOCK_FOREACH(block) {
-        nb_blocks++;
-    }
-    starts = g_new(ram_addr_t, nb_blocks);
-    RAMBLOCK_FOREACH(block) {
-        starts[i++] = block->offset;
-    }
-    qsort(starts, nb_blocks, sizeof(*starts), ram_addr_cmp);
+    for (i = 0; i < ram_block_ranges_nb; i++) {
+        ram_addr_t candidate = ram_block_candidate(ram_block_ranges[i].end);
+        ram_addr_t next;
 
-    RAMBLOCK_FOREACH(block) {
-        ram_addr_t candidate, next = RAM_ADDR_MAX;
-        size_t lo = 0, hi = nb_blocks;
-
-        /* Align blocks to start on a 'long' in the bitmap
-         * which makes the bitmap sync'ing take the fast path.
-         */
-        candidate = block->offset + block->max_length;
-        candidate = ROUND_UP(candidate, BITS_PER_LONG << TARGET_PAGE_BITS);
-
-        /* Search for the closest following block
-         * and find the gap.
-         */
-        while (lo < hi) {
-            size_t mid = lo + (hi - lo) / 2;
-
-            if (starts[mid] >= candidate) {
-                hi = mid;
-            } else {
-                lo = mid + 1;
-            }
+        while (next_idx < ram_block_ranges_nb &&
+               ram_block_ranges[next_idx].start < candidate) {
+            next_idx++;
         }
-        if (lo < nb_blocks) {
-            next = starts[lo];
-        }
+        next = ram_block_ranges_start(next_idx);
 
-        /* If it fits remember our place and remember the size
-         * of gap, but keep going so that we might find a smaller
-         * gap to fill so avoiding fragmentation.
-         */
         if (next - candidate >= size && next - candidate < mingap) {
             offset = candidate;
             mingap = next - candidate;
+            nb_mingap = 1;
+        } else if (next - candidate >= size && next - candidate == mingap) {
+            nb_mingap++;
         }
 
         trace_find_ram_offset_loop(size, candidate, offset, next, mingap);
+    }
+
+    /*
+     * If several gaps have the same size, use the one following the first
+     * block of the list, which is the historical tie-breaker.
+     */
+    if (nb_mingap > 1) {
+        RAMBLOCK_FOREACH(block) {
+            ram_addr_t candidate =
+                ram_block_candidate(block->offset + block->max_length);
+            ram_addr_t next = ram_block_ranges_start(
+                ram_block_ranges_lower_bound(candidate));
+
+            if (next - candidate == mingap) {
+                offset = candidate;
+                break;
+            }
+        }
     }
 
     if (offset == RAM_ADDR_MAX) {
@@ -2361,6 +2426,7 @@ static void ram_block_add(RAMBlock *new_block, Error **errp)
     } else { /* list is empty */
         QLIST_INSERT_HEAD_RCU(&ram_list.blocks, new_block, next);
     }
+    ram_block_ranges_insert(new_block);
     qatomic_set(&ram_list.mru_block, NULL);
 
     /* Write list before version */
@@ -2707,6 +2773,7 @@ void qemu_ram_free(RAMBlock *block)
     name = cpr_name(block->mr);
     cpr_delete_fd(name, 0);
     QLIST_REMOVE_RCU(block, next);
+    ram_block_ranges_remove(block);
     qatomic_set(&ram_list.mru_block, NULL);
     /* Write list before version */
     qatomic_store_release(&ram_list.version, ram_list.version + 1);
