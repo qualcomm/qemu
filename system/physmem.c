@@ -1793,14 +1793,24 @@ static void *file_ram_alloc(RAMBlock *block,
 }
 #endif
 
+static int ram_addr_cmp(const void *a, const void *b)
+{
+    ram_addr_t ra = *(const ram_addr_t *)a;
+    ram_addr_t rb = *(const ram_addr_t *)b;
+
+    return ra < rb ? -1 : ra > rb;
+}
+
 /* Allocate space within the ram_addr_t space that governs the
  * dirty bitmaps.
  * Called with the ramlist lock held.
  */
 static ram_addr_t find_ram_offset(ram_addr_t size)
 {
-    RAMBlock *block, *next_block;
+    RAMBlock *block;
     ram_addr_t offset = RAM_ADDR_MAX, mingap = RAM_ADDR_MAX;
+    g_autofree ram_addr_t *starts = NULL;
+    size_t nb_blocks = 0, i = 0;
 
     assert(size != 0); /* it would hand out same offset multiple times */
 
@@ -1808,8 +1818,23 @@ static ram_addr_t find_ram_offset(ram_addr_t size)
         return 0;
     }
 
+    /*
+     * Sort the blocks start offsets, so that the block following a
+     * candidate can be found by binary search, instead of walking the
+     * whole list for each candidate.
+     */
+    RAMBLOCK_FOREACH(block) {
+        nb_blocks++;
+    }
+    starts = g_new(ram_addr_t, nb_blocks);
+    RAMBLOCK_FOREACH(block) {
+        starts[i++] = block->offset;
+    }
+    qsort(starts, nb_blocks, sizeof(*starts), ram_addr_cmp);
+
     RAMBLOCK_FOREACH(block) {
         ram_addr_t candidate, next = RAM_ADDR_MAX;
+        size_t lo = 0, hi = nb_blocks;
 
         /* Align blocks to start on a 'long' in the bitmap
          * which makes the bitmap sync'ing take the fast path.
@@ -1820,10 +1845,17 @@ static ram_addr_t find_ram_offset(ram_addr_t size)
         /* Search for the closest following block
          * and find the gap.
          */
-        RAMBLOCK_FOREACH(next_block) {
-            if (next_block->offset >= candidate) {
-                next = MIN(next, next_block->offset);
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2;
+
+            if (starts[mid] >= candidate) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
             }
+        }
+        if (lo < nb_blocks) {
+            next = starts[lo];
         }
 
         /* If it fits remember our place and remember the size
