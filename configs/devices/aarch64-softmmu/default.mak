@@ -3,6 +3,9 @@
 # We support all the 32 bit boards so need all their config
 include ../arm-softmmu/default.mak
 
+# QCT QTimer device, instantiated by qbox/qqvp on the aarch64 side
+CONFIG_HEX_QTIMER=y
+
 # sysbus UFS host controller, instantiated by the qbox ufs component
 CONFIG_UFS_SYSBUS=y
 
