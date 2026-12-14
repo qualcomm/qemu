@@ -23,7 +23,12 @@
 #include "qapi/qapi-type-infos-common.h"
 
 #ifdef CONFIG_KVM_TARGETS
-#include "linux-headers/linux/kvm.h"
+/*
+ * Avoid including linux/kvm.h, which needs asm/kvm.h, not available on hosts
+ * without KVM support (e.g. sparc64).
+ */
+#define GUEST_MEMFD_FLAG_MMAP           (1ULL << 0)
+#define GUEST_MEMFD_FLAG_INIT_SHARED    (1ULL << 1)
 #endif
 
 OBJECT_DECLARE_SIMPLE_TYPE(HostMemoryBackendMemfd, MEMORY_BACKEND_MEMFD)
