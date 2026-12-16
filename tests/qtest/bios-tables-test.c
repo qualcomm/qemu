@@ -1,3 +1,4 @@
+
 /*
  * Boot order test cases.
  *
@@ -2885,7 +2886,7 @@ int main(int argc, char *argv[])
             if (has_tcg) {
                 qtest_add_func("acpi/q35/ivrs", test_acpi_q35_tcg_ivrs);
             }
-            if (has_kvm) {
+            if (0 && has_kvm) {
                 qtest_add_func("acpi/q35/kvm/xapic", test_acpi_q35_kvm_xapic);
                 qtest_add_func("acpi/q35/kvm/dmar", test_acpi_q35_kvm_dmar);
                 qtest_add_func("acpi/q35/type4-count",

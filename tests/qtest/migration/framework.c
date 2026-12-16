@@ -27,8 +27,16 @@
 #include "qemu/sockets.h"
 
 #ifdef CONFIG_LINUX
-#include <linux/kvm.h>
 #include <sys/ioctl.h>
+/*
+ * Avoid including linux/kvm.h, which needs asm/kvm.h, not available on hosts
+ * without KVM support (e.g. sparc64).
+ */
+#define KVMIO                           0xAE
+#define KVM_CHECK_EXTENSION             _IO(KVMIO, 0x03)
+#define KVM_CAP_GUEST_MEMFD             234
+#define KVM_CAP_GUEST_MEMFD_FLAGS       244
+#define GUEST_MEMFD_FLAG_INIT_SHARED    (1ULL << 1)
 #endif
 
 #define QEMU_VM_FILE_MAGIC 0x5145564d
