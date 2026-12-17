@@ -282,21 +282,28 @@ static void fill_thread(NoteCursor *c, const CPUHexagonState *env)
 }
 
 /*
- * Layout: version, the number of entries and two zeroes, then the entries as
- * the 64-bit values that tlbw takes.
+ * Layout: version, the number of entries, the number of HSV39 entries and one
+ * zero, then the entries as the 64-bit values that tlbw takes: first the
+ * entries of the legacy table, then those of the HSV39 table, which tlbw
+ * addresses from HEX_DMA_TLB_OFFSET.  A dump made before the HSV39 entries
+ * were added has a zero where their number is.
  */
 static void fill_tlb(NoteCursor *c, const CPUHexagonState *env)
 {
     HexagonTLBState *tlb = env_archcpu(env)->tlb;
     uint32_t num_entries = hexagon_tlb_get_num_entries(tlb);
+    uint32_t dma_entries = hexagon_tlb_get_dma_entries(tlb);
 
     put_u32(c, HEXAGON_CORE_NOTE_VERSION);
     put_u32(c, num_entries);
-    put_u32(c, 0);
+    put_u32(c, dma_entries);
     put_u32(c, 0);
 
     for (uint32_t i = 0; i < num_entries; i++) {
         put_u64(c, hexagon_tlb_read(tlb, i));
+    }
+    for (uint32_t i = 0; i < dma_entries; i++) {
+        put_u64(c, hexagon_tlb_read(tlb, HEX_DMA_TLB_OFFSET + i));
     }
 }
 #endif
