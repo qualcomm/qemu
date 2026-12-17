@@ -46,35 +46,65 @@ static void sigsegv_handler(int sig)
     siglongjmp(fault_jmp, sig);
 }
 
+/*
+ * The engine reads and writes the guest memory that the test checks, but the
+ * compiler's model of the dm* builtins does not say that they access memory,
+ * so it can keep a value that it read or wrote before an instruction in a
+ * register past it.  Keep the memory accesses of the test on their side of
+ * each instruction.
+ */
+#define DMA_BARRIER() __asm__ __volatile__("" : : : "memory")
+
 static inline void dmstart(uint32_t desc_va)
 {
+    DMA_BARRIER();
     Q6_dmstart_A((void *)(uintptr_t)desc_va);
+    DMA_BARRIER();
 }
 
 static inline void dmresume(uint32_t desc_va)
 {
+    DMA_BARRIER();
     Q6_dmresume_A((void *)(uintptr_t)desc_va);
+    DMA_BARRIER();
 }
 
 /* dmlink(Rs, Rt): append the descriptor at new_va after tail_va. */
 static inline void dmlink(uint32_t tail_va, uint32_t new_va)
 {
+    DMA_BARRIER();
     Q6_dmlink_AA((void *)(uintptr_t)tail_va, (void *)(uintptr_t)new_va);
+    DMA_BARRIER();
 }
 
 static inline uint32_t dmpoll(void)
 {
-    return Q6_R_dmpoll();
+    uint32_t status;
+
+    DMA_BARRIER();
+    status = Q6_R_dmpoll();
+    DMA_BARRIER();
+    return status;
 }
 
 static inline uint32_t dmwait(void)
 {
-    return Q6_R_dmwait();
+    uint32_t status;
+
+    DMA_BARRIER();
+    status = Q6_R_dmwait();
+    DMA_BARRIER();
+    return status;
 }
 
 static inline uint32_t dmpause(void)
 {
-    return Q6_R_dmpause();
+    uint32_t status;
+
+    DMA_BARRIER();
+    status = Q6_R_dmpause();
+    DMA_BARRIER();
+    return status;
 }
 
 static void test_type0_single(void)
