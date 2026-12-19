@@ -71,6 +71,6 @@ weekly-container-builds:
   script:
     - apk -U add make bash skopeo
     - make docker-verify V=1 DOCKER_DEFAULT_REGISTRY=$CI_REGISTRY_IMAGE
-  rules:
+      #rules:
     # this only ever runes as a scheduled build
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    #- if: '$CI_PIPELINE_SOURCE == "schedule"'
