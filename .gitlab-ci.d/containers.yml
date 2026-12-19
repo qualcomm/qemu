@@ -28,6 +28,11 @@ python-container:
   variables:
     NAME: python
 
+release-container:
+  extends: .container_job_template
+  variables:
+    NAME: release
+
 amd64-fedora-rust-nightly-container:
   extends: .container_job_template
   variables:
@@ -62,6 +67,7 @@ weekly-container-builds:
     - amd64-opensuse-leap-container
     - python-container
     - amd64-fedora-rust-nightly-container
+    - release-container
   script:
     - apk -U add make bash skopeo
     - make docker-verify V=1 DOCKER_DEFAULT_REGISTRY=$CI_REGISTRY_IMAGE
