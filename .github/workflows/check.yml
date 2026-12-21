@@ -1,0 +1,33 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+name: Check
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checkpatch:
+    name: "check: checkpatch"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    env:
+      QUIC_FETCH_DEPTH: 250
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: ${{ env.QUIC_FETCH_DEPTH }}
+      - run: >-
+          ./.github/scripts/checkpatch.sh
+          "${{ github.event.pull_request.base.sha }}"
+          "${{ env.QUIC_FETCH_DEPTH }}"
