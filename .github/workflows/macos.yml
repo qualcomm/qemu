@@ -1,0 +1,90 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+name: macOS
+
+on:
+  push:
+    branches:
+      - libqemu_
+  pull_request:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  QUIC_PRESERVE_DAYS: ${{ github.event_name == 'schedule' && 7 || 1 }}
+
+jobs:
+  qemu-hexagon-macOS:
+    name: "build: 15 aarch64"
+    runs-on: macos-15
+    env:
+      QUIC_PLATFORM: macOS
+      QUIC_BUILD_DIR: build/qemu-hexagon-macOS
+      QUIC_PRESERVE: "1"
+      QUIC_BUILD_CONFIG: hexagon-mac
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    steps: &steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: ./quic/install-build-deps.sh
+      - run: ./.github/scripts/build.sh
+      - env:
+          QUIC_ARCHIVE: ${{ github.job }}.tar.zst
+        run: ./.github/scripts/pack-build-dir.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ github.job }}.tar.zst
+          archive: false
+          retention-days: ${{ env.QUIC_PRESERVE && env.QUIC_PRESERVE_DAYS || 1 }}
+
+  qemu-hexagon-macOS-26:
+    name: "build: 26 aarch64"
+    runs-on: macos-26
+    env:
+      QUIC_PLATFORM: macOS-26
+      QUIC_BUILD_DIR: build/qemu-hexagon-macOS-26
+      QUIC_BUILD_CONFIG: hexagon-mac
+      MACOSX_DEPLOYMENT_TARGET: "26.0"
+    steps: *steps
+
+  qemu-hexagon-macOS-install:
+    name: "test: 15 aarch64 install"
+    needs: qemu-hexagon-macOS
+    runs-on: macos-15
+    env:
+      QUIC_PLATFORM: macOS
+      QUIC_BUILD_DIR: build/qemu-hexagon-macOS
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-macOS.tar.zst
+    steps: &install-test-steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.QUIC_BUILD_ARTIFACT }}
+      - run: ./.github/scripts/install-test.sh
+
+  qemu-hexagon-macOS-26-install:
+    name: "test: 26 aarch64 install"
+    needs: qemu-hexagon-macOS-26
+    runs-on: macos-26
+    env:
+      QUIC_PLATFORM: macOS-26
+      QUIC_BUILD_DIR: build/qemu-hexagon-macOS-26
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-macOS-26.tar.zst
+    steps: *install-test-steps
