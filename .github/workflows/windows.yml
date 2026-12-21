@@ -1,0 +1,93 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+name: Windows
+
+on:
+  push:
+    branches:
+      - libqemu_
+  pull_request:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  QUIC_PRESERVE_DAYS: ${{ github.event_name == 'schedule' && 7 || 1 }}
+  QUIC_WINDOWS_DEPS_ARCHIVE: ${{ github.workspace }}/../windows-deps.tar
+
+jobs:
+  qemu-hexagon-windows-x86_64:
+    name: "build: x86_64"
+    runs-on: ubuntu-26.04
+    env:
+      QUIC_PLATFORM: windows-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-windows-x86_64
+      QUIC_PRESERVE: "1"
+      QUIC_BUILD_CONFIG: hexagon-minimal
+      QUIC_BUILD_EXTRA_ARGS: --cross-prefix=x86_64-w64-mingw32-
+    steps: &steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo ./quic/install-build-deps.sh
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.QUIC_WINDOWS_DEPS_ARCHIVE }}
+          key: >-
+            windows-deps-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('quic/install-windows-deps.sh',
+            'quic/mingw_packages.json.txt') }}
+      - run: ./.github/scripts/install-windows-deps.sh
+      - run: ./.github/scripts/build.sh
+      - env:
+          QUIC_ARCHIVE: ${{ github.job }}.tar.zst
+        run: ./.github/scripts/pack-build-dir.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ github.job }}.tar.zst
+          archive: false
+          retention-days: ${{ env.QUIC_PRESERVE && env.QUIC_PRESERVE_DAYS || 1 }}
+
+  qemu-hexagon-windows-aarch64:
+    name: "build: aarch64"
+    runs-on: ubuntu-26.04
+    env:
+      QUIC_PLATFORM: windows-aarch64
+      QUIC_BUILD_DIR: build/qemu-hexagon-windows-aarch64
+      QUIC_PRESERVE: "1"
+      QUIC_BUILD_CONFIG: hexagon-minimal
+      QUIC_BUILD_EXTRA_ARGS: --cross-prefix=aarch64-w64-mingw32-
+    steps: *steps
+
+  qemu-hexagon-windows-x86_64-install:
+    name: "test: x86_64 install"
+    needs: qemu-hexagon-windows-x86_64
+    runs-on: windows-2025
+    env:
+      QUIC_BUILD_DIR: build/qemu-hexagon-windows-x86_64
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-windows-x86_64.tar.zst
+    steps: &install-test-steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.QUIC_BUILD_ARTIFACT }}
+      - run: ./.github/scripts/install-test.ps1
+
+  qemu-hexagon-windows-aarch64-install:
+    name: "test: aarch64 install"
+    needs: qemu-hexagon-windows-aarch64
+    runs-on: windows-11-arm
+    env:
+      QUIC_BUILD_DIR: build/qemu-hexagon-windows-aarch64
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-windows-aarch64.tar.zst
+    steps: *install-test-steps

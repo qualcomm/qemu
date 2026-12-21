@@ -1,0 +1,223 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+name: Ubuntu
+
+on:
+  push:
+    branches:
+      - libqemu_
+  pull_request:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  QUIC_PRESERVE_DAYS: ${{ github.event_name == 'schedule' && 7 || 1 }}
+
+jobs:
+  qemu-hexagon-ubuntu-24_04-x86_64:
+    name: "build: 24.04 x86_64"
+    runs-on: ubuntu-24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-x86_64
+      QUIC_PRESERVE: "1"
+      QUIC_BUILD_CONFIG: hexagon
+      QUIC_BUILD_EXTRA_ARGS: --enable-tests
+      QUIC_BUILD_TESTS: "1"
+    steps: &steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo ./quic/install-build-deps.sh
+      - run: ./.github/scripts/build.sh
+      - env:
+          QUIC_ARCHIVE: ${{ github.job }}.tar.zst
+        run: ./.github/scripts/pack-build-dir.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ github.job }}.tar.zst
+          archive: false
+          retention-days: ${{ env.QUIC_PRESERVE && env.QUIC_PRESERVE_DAYS || 1 }}
+
+  qemu-hexagon-ubuntu-24_04-aarch64:
+    name: "build: 24.04 aarch64"
+    runs-on: ubuntu-24.04-arm
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-aarch64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-aarch64
+      QUIC_PRESERVE: "1"
+      QUIC_BUILD_CONFIG: hexagon
+    steps: *steps
+
+  qemu-hexagon-ubuntu-24_04-x86_64-san:
+    name: "build: 24.04 x86_64 san"
+    runs-on: ubuntu-24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-x86_64-san
+      QUIC_BUILD_CONFIG: hexagon-san
+      QUIC_BUILD_EXTRA_ARGS: --enable-tests
+      QUIC_BUILD_TESTS: "1"
+    steps: *steps
+
+  qemu-hexagon-ubuntu-24_04-x86_64-no-idef-parser:
+    name: "build: 24.04 x86_64 no-idef-parser"
+    runs-on: ubuntu-24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-x86_64-no-idef-parser
+      QUIC_BUILD_CONFIG: hexagon-no-idef-parser
+      QUIC_BUILD_EXTRA_ARGS: --enable-tests
+      QUIC_BUILD_TESTS: "1"
+    steps: *steps
+
+  qemu-hexagon-ubuntu-26_04-x86_64:
+    name: "build: 26.04 x86_64"
+    runs-on: ubuntu-26.04
+    env:
+      QUIC_PLATFORM: ubuntu-26.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-26.04-x86_64
+      QUIC_PRESERVE: "1"
+      QUIC_BUILD_CONFIG: hexagon
+    steps: *steps
+
+  qemu-hexagon-ubuntu-26_04-aarch64:
+    name: "build: 26.04 aarch64"
+    runs-on: ubuntu-26.04-arm
+    env:
+      QUIC_PLATFORM: ubuntu-26.04-aarch64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-26.04-aarch64
+      QUIC_PRESERVE: "1"
+      QUIC_BUILD_CONFIG: hexagon
+    steps: *steps
+
+  qemu-aarch64-ubuntu-24_04-x86_64:
+    name: "build: 24.04 x86_64 qemu-aarch64"
+    runs-on: ubuntu-24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-aarch64-ubuntu-24.04-x86_64
+      QUIC_BUILD_CONFIG: aarch64
+      QUIC_BUILD_EXTRA_ARGS: --gdb=
+    steps: *steps
+
+  qemu-hexagon-ubuntu-24_04-x86_64-test:
+    name: "test: 24.04 x86_64 ${{ matrix.test }}"
+    needs: qemu-hexagon-ubuntu-24_04-x86_64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: check-tcg
+            tests: check-tcg
+          - test: check
+            tests: check
+          - test: check-functional
+            tests: check-functional
+    runs-on: ubuntu-24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-x86_64
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-ubuntu-24_04-x86_64.tar.zst
+      QUIC_TESTS: ${{ matrix.tests }}
+    steps: &test-steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo ./quic/install-build-deps.sh
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.QUIC_BUILD_ARTIFACT }}
+      - id: test
+        run: ./.github/scripts/run-tests.sh
+      - if: ${{ failure() && steps.test.outcome == 'failure' }}
+        env:
+          QUIC_ARCHIVE: ${{ github.job }}-${{ matrix.test }}.tar.zst
+        run: ./.github/scripts/pack-build-dir.sh
+      - if: ${{ failure() && steps.test.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ github.job }}-${{ matrix.test }}.tar.zst
+          archive: false
+          retention-days: 4
+
+  qemu-hexagon-ubuntu-24_04-x86_64-san-test:
+    name: "test: 24.04 x86_64 san ${{ matrix.test }}"
+    needs: qemu-hexagon-ubuntu-24_04-x86_64-san
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: check-tcg
+            tests: check-tcg
+          - test: check
+            tests: check
+          - test: check-functional
+            tests: check-functional
+    runs-on: ubuntu-24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-x86_64-san
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-ubuntu-24_04-x86_64-san.tar.zst
+      QUIC_TESTS: ${{ matrix.tests }}
+      # With the sanitizers, qemu-system-hexagon does not exit within 30 seconds
+      # of the guest requesting the power off.
+      QUIC_FUNCTIONAL_EXCLUDE_BUILD: func-hexagon-minivm_linux
+    steps: *test-steps
+
+  qemu-hexagon-ubuntu-24_04-x86_64-no-idef-parser-test:
+    name: "test: 24.04 x86_64 no-idef-parser ${{ matrix.test }}"
+    needs: qemu-hexagon-ubuntu-24_04-x86_64-no-idef-parser
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: check-tcg
+            tests: check-tcg
+          - test: check
+            tests: check
+    runs-on: ubuntu-24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-x86_64-no-idef-parser
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-ubuntu-24_04-x86_64-no-idef-parser.tar.zst
+      QUIC_TESTS: ${{ matrix.tests }}
+    steps: *test-steps
+
+  qemu-hexagon-ubuntu-24_04-x86_64-install:
+    name: "test: 24.04 x86_64 install"
+    needs: qemu-hexagon-ubuntu-24_04-x86_64
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    env:
+      QUIC_PLATFORM: ubuntu-24.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-24.04-x86_64
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-ubuntu-24_04-x86_64.tar.zst
+    steps: &install-test-steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.QUIC_BUILD_ARTIFACT }}
+      - run: ./.github/scripts/install-test.sh
+
+  qemu-hexagon-ubuntu-26_04-x86_64-install:
+    name: "test: 26.04 x86_64 install"
+    needs: qemu-hexagon-ubuntu-26_04-x86_64
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    env:
+      QUIC_PLATFORM: ubuntu-26.04-x86_64
+      QUIC_BUILD_DIR: build/qemu-hexagon-ubuntu-26.04-x86_64
+      QUIC_BUILD_ARTIFACT: qemu-hexagon-ubuntu-26_04-x86_64.tar.zst
+    steps: *install-test-steps
