@@ -1,0 +1,112 @@
+{
+  "windows-x86_64": {
+    "mirror": "https://repo.msys2.org",
+    "prefix": "mingw/clang64",
+    "packages": [
+      {
+        "name": "glib2",
+        "package": "mingw-w64-clang-x86_64-glib2-2.90.2-2-any.pkg.tar.zst",
+        "extract_paths": [
+          "clang64/bin/libglib-2.0-0.dll"
+        ]
+      },
+      {
+        "name": "gettext-runtime",
+        "package": "mingw-w64-clang-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clang64/bin/libintl-8.dll"
+        ]
+      },
+      {
+        "name": "libc++",
+        "package": "mingw-w64-clang-x86_64-libc++-22.1.8-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clang64/bin/libc++.dll"
+        ]
+      },
+      {
+        "name": "libiconv",
+        "package": "mingw-w64-clang-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clang64/bin/libiconv-2.dll"
+        ]
+      },
+      {
+        "name": "libwinpthread",
+        "package": "mingw-w64-clang-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+        "extract_paths": [
+          "clang64/bin/libwinpthread-1.dll"
+        ]
+      },
+      {
+        "name": "pcre2",
+        "package": "mingw-w64-clang-x86_64-pcre2-10.50-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clang64/bin/libpcre2-8-0.dll"
+        ]
+      },
+      {
+        "name": "zlib",
+        "package": "mingw-w64-clang-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+        "extract_paths": [
+          "clang64/bin/libz-1.dll"
+        ]
+      }
+    ]
+  },
+  "windows-aarch64": {
+    "mirror": "https://repo.msys2.org",
+    "prefix": "mingw/clangarm64",
+    "packages": [
+      {
+        "name": "glib2",
+        "package": "mingw-w64-clang-aarch64-glib2-2.90.2-2-any.pkg.tar.zst",
+        "extract_paths": [
+          "clangarm64/bin/libglib-2.0-0.dll"
+        ]
+      },
+      {
+        "name": "gettext-runtime",
+        "package": "mingw-w64-clang-aarch64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clangarm64/bin/libintl-8.dll"
+        ]
+      },
+      {
+        "name": "libc++",
+        "package": "mingw-w64-clang-aarch64-libc++-22.1.8-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clangarm64/bin/libc++.dll"
+        ]
+      },
+      {
+        "name": "libiconv",
+        "package": "mingw-w64-clang-aarch64-libiconv-1.19.1-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clangarm64/bin/libiconv-2.dll"
+        ]
+      },
+      {
+        "name": "libwinpthread",
+        "package": "mingw-w64-clang-aarch64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+        "extract_paths": [
+          "clangarm64/bin/libwinpthread-1.dll"
+        ]
+      },
+      {
+        "name": "pcre2",
+        "package": "mingw-w64-clang-aarch64-pcre2-10.50-1-any.pkg.tar.zst",
+        "extract_paths": [
+          "clangarm64/bin/libpcre2-8-0.dll"
+        ]
+      },
+      {
+        "name": "zlib",
+        "package": "mingw-w64-clang-aarch64-zlib-1.4-3-any.pkg.tar.zst",
+        "extract_paths": [
+          "clangarm64/bin/libz-1.dll"
+        ]
+      }
+    ]
+  }
+}
