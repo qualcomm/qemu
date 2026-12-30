@@ -645,8 +645,8 @@ static void rvserver_ref_machine_init(MachineState *machine)
     }
 
     riscv_create_iommu_sys(mmio_irqchip, s->memmap[RVSERVER_IOMMU_SYS].base,
-                           RVSERVER_IOMMU_HPM_COUNTERS,
-                           IOMMU_SYS_IRQ, false);
+                           IOMMU_SYS_IRQ, RVSERVER_IOMMU_HPM_COUNTERS,
+                           false);
 
     s->machine_done.notify = rvserver_ref_machine_done;
     qemu_add_machine_init_done_notifier(&s->machine_done);
