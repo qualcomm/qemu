@@ -18,6 +18,8 @@ class HppaSeabios(QemuSystemTest):
         mach = self.machine
         bits = self.MACH_BITS[mach]
         self.vm.add_args('-no-shutdown')
+        # harmony device fails to realize without a working audio backend
+        self.vm.add_args('-audio', 'none')
         self.vm.set_console()
         self.vm.launch()
         wait_for_console_pattern(self, f'SeaBIOS PA-RISC {bits}-bit Firmware',

@@ -19,6 +19,8 @@ class HppaCdBoot(QemuSystemTest):
         self.set_machine('B160L')
         cdrom_path = self.ASSET_CD.fetch()
 
+        # harmony device fails to realize without a working audio backend
+        self.vm.add_args('-audio', 'none')
         self.vm.set_console()
         self.vm.add_args('-cdrom', cdrom_path,
                          '-boot', 'd',
