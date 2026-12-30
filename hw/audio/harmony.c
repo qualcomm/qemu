@@ -345,7 +345,7 @@ static void harmony_play_fetch(HarmonyState *s, int n)
         return;
     }
 
-    dma_memory_read(&address_space_memory, s->pcuradd + s->poff,
+    dma_memory_read(&s->dma_as, s->pcuradd + s->poff,
                     s->dma_buf, n * bpf, MEMTXATTRS_UNSPECIFIED);
     for (i = 0; i < n; i++) {
         const uint8_t *p = s->dma_buf + i * bpf;
@@ -396,7 +396,7 @@ static void harmony_rec_store(HarmonyState *s, int n)
             harmony_put_sample(s, p, (l + r) / 2);
         }
     }
-    dma_memory_write(&address_space_memory, s->rcuradd + s->roff,
+    dma_memory_write(&s->dma_as, s->rcuradd + s->roff,
                      s->dma_buf, n * bpf, MEMTXATTRS_UNSPECIFIED);
 }
 
@@ -829,6 +829,8 @@ static void harmony_realize(DeviceState *dev, Error **errp)
         error_setg(errp, "harmony: initializing audio output failed");
         return;
     }
+
+    address_space_init(&s->dma_as, get_system_memory(), "harmony");
 }
 
 static void harmony_unrealize(DeviceState *dev)
@@ -843,6 +845,7 @@ static void harmony_unrealize(DeviceState *dev)
         audio_be_close_out(s->audio_be, s->voice_out);
         s->voice_out = NULL;
     }
+    address_space_destroy(&s->dma_as);
 }
 
 static void harmony_init(Object *obj)

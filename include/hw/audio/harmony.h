@@ -25,6 +25,7 @@ struct HarmonyState {
     SysBusDevice parent_obj;
 
     MemoryRegion mmio;
+    AddressSpace dma_as;
     qemu_irq irq;
     AudioBackend *audio_be;
     SWVoiceOut *voice_out;
