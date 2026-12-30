@@ -12,8 +12,10 @@ from qemu_test import Asset
 class RealviewMachine(LinuxKernelTest):
 
     ASSET_REALVIEW_MPCORE = Asset(
-        ('https://archive.openwrt.org/chaos_calmer/15.05.1/realview/generic/'
-         'openwrt-15.05.1-realview-vmlinux-initramfs.elf'),
+        #('https://archive.openwrt.org/chaos_calmer/15.05.1/realview/generic/'
+        # 'openwrt-15.05.1-realview-vmlinux-initramfs.elf'),
+        ('https://github.com/p-b-o/qemu-tests-cache/releases/download/cache/'
+         'd3a01037f33e7512d46d50975588d5c3a0e0cbf25f37afab44775c2a2be523e6.elf'),
         'd3a01037f33e7512d46d50975588d5c3a0e0cbf25f37afab44775c2a2be523e6')
 
     def test_realview_ep_mpcore(self):
