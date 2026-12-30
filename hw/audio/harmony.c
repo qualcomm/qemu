@@ -810,6 +810,11 @@ static void harmony_realize(DeviceState *dev, Error **errp)
     HarmonyState *s = HARMONY(dev);
     int i;
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     /*
      * Output attenuation is 1.5 dB per step.  HP-UX puts its 0 dB play gain
      * at attenuation 6 (range -84..+9 dB), so that step is unity here and
@@ -830,7 +835,7 @@ static void harmony_realize(DeviceState *dev, Error **errp)
         return;
     }
 
-    address_space_init(&s->dma_as, get_system_memory(), "harmony");
+    address_space_init(&s->dma_as, s->dma_mr, "harmony");
 }
 
 static void harmony_unrealize(DeviceState *dev)
@@ -865,6 +870,8 @@ static const Property harmony_properties[] = {
     DEFINE_PROP_UINT32("id", HarmonyState, id, 0x00140000),
     DEFINE_PROP_UINT8("codec-rev", HarmonyState, codec_rev, 0x02),
     DEFINE_PROP_UINT8("out-unity-att", HarmonyState, out_unity_att, 6),
+    DEFINE_PROP_LINK("dma", HarmonyState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void harmony_class_init(ObjectClass *oc, const void *data)

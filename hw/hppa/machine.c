@@ -284,16 +284,19 @@ static LasiState *lasi_init(MemoryRegion *addr_space)
 }
 
 /* Harmony audio, inside the LASI register block at LASI + 0x4000 */
-static void harmony_create(MachineState *machine, hwaddr addr, qemu_irq irq)
+static void harmony_create(MachineState *machine, MemoryRegion *addr_space,
+                           hwaddr addr, qemu_irq irq)
 {
     DeviceState *dev = qdev_new(TYPE_HARMONY);
 
     if (machine->audiodev) {
         qdev_prop_set_string(dev, "audiodev", machine->audiodev);
     }
+    object_property_set_link(OBJECT(dev), "dma", OBJECT(addr_space),
+                             &error_abort);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, irq);
-    memory_region_add_subregion_overlap(get_system_memory(), addr,
+    memory_region_add_subregion_overlap(addr_space, addr,
                                         sysbus_mmio_get_region(
                                             SYS_BUS_DEVICE(dev), 0), 1);
 }
@@ -732,7 +735,8 @@ static void machine_HP_715_init(MachineState *machine)
                                     sysbus_mmio_get_region(SYS_BUS_DEVICE(dev), 0));
     }
 
-    harmony_create(machine, translate(NULL, LASI_HPA_715 + LASI_AUDIO),
+    harmony_create(machine, addr_space,
+                   translate(NULL, LASI_HPA_715 + LASI_AUDIO),
                    qdev_get_gpio_in(lasi_dev, LASI_IRQ_AUDIO_HPA));
 
     /* Add NICs, graphics & load firmware */
@@ -815,7 +819,8 @@ static void machine_HP_B160L_init(MachineState *machine)
         lsi53c8xx_handle_legacy_cmdline(dev);
     }
 
-    harmony_create(machine, translate(NULL, LASI_HPA + LASI_AUDIO),
+    harmony_create(machine, addr_space,
+                   translate(NULL, LASI_HPA + LASI_AUDIO),
                    qdev_get_gpio_in(lasi_dev, LASI_IRQ_AUDIO_HPA));
 
     /* Add NICs, graphics & load firmware */

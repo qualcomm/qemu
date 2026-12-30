@@ -26,6 +26,7 @@ struct HarmonyState {
 
     MemoryRegion mmio;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     qemu_irq irq;
     AudioBackend *audio_be;
     SWVoiceOut *voice_out;
